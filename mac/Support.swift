@@ -30,8 +30,10 @@ extension Color {
     init(hex: String) {
         var s = hex.trimmingCharacters(in: .whitespaces); if s.hasPrefix("#") { s.removeFirst() }
         if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
+        var alpha = 1.0
+        if s.count == 8, let a = UInt32(s.suffix(2), radix: 16) { alpha = Double(a) / 255; s = String(s.prefix(6)) }      // #rrggbbaa
         guard s.count == 6, let v = UInt32(s, radix: 16) else { self = .clear; return }
-        self.init(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255, opacity: 1)
+        self.init(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255, opacity: alpha)
     }
     var hexString: String {
         guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "#000000" }

@@ -28,6 +28,10 @@ func themeFor(_ id: String) -> SlideTheme { slideThemes.first { $0.id == id } ??
 
 /// Colour tokens used inside slides: "fg", "accent", "muted", "bg" follow the theme; anything else is a hex colour.
 func slideHex(_ c: String, _ t: SlideTheme) -> String {
+    if let at = c.firstIndex(of: "@"), at != c.startIndex, let pct = Double(c[c.index(after: at)...]) {       // "accent@12" = accent at 12% opacity
+        var base = slideHex(String(c[..<at]), t); if base.hasPrefix("#"), base.count == 9 { base = String(base.prefix(7)) }
+        return base + String(format: "%02x", Int((min(max(pct, 0), 100) / 100 * 255).rounded()))
+    }
     switch c { case "fg": return t.fg; case "accent": return t.accent; case "muted": return t.muted; case "bg": return t.bg; default: return c }
 }
 func slideColor(_ c: String, _ t: SlideTheme) -> Color { c.isEmpty ? .clear : Color(hex: slideHex(c, t)) }
@@ -99,6 +103,7 @@ final class SlidesModel: ObservableObject, CanvasHost {
     @Published var deck: DeckSettings { didSet { if ready { history.record(DeckState(slides: slides, deck: oldValue)); saver.touch() } } }
     @Published var selected: UUID?
     @Published var sel: Int?
+    @Published var multi = Set<Int>()
     @Published var editing: Int?
     @Published var savedAt: Date?
     @Published var notesOpen = true
@@ -116,6 +121,7 @@ final class SlidesModel: ObservableObject, CanvasHost {
         }
         if s.isEmpty { s = [Slide(els: layoutElements(.title))] }
         title = t; slides = s; deck = d; selected = s[0].id
+        if let n = Int(ProcessInfo.processInfo.environment["FO_SLIDE"] ?? ""), s.indices.contains(n - 1) { selected = s[n - 1].id }     // test hook
         ready = true
         saver.make = { [weak self] in self?.encode() }
         saver.onSaved = { [weak self] in self?.savedAt = Date() }
@@ -169,6 +175,7 @@ final class SlidesModel: ObservableObject, CanvasHost {
         let i = cur; slides.remove(at: i); selected = slides[min(i, slides.count - 1)].id; sel = nil; editing = nil
     }
     func setBackground(_ hex: String) { slides[cur].bg = hex }
+    func applyDesign(_ d: DesignIdea) { slides[cur].els = d.els; slides[cur].bg = d.bg; sel = nil; multi = []; editing = nil }
     func setTransition(_ t: String) { slides[cur].transition = t }
     var notesBinding: Binding<String> { Binding(get: { self.slides[self.cur].notes }, set: { self.slides[self.cur].notes = $0 }) }
 
@@ -198,6 +205,7 @@ struct SlideChrome: View {
 final class StaticSlideHost: CanvasHost {
     var els: [PEl]
     var sel: Int?
+    var multi = Set<Int>()
     var editing: Int?
     let slide: Slide, deck: DeckSettings, number: Int
     let images: ImageCache

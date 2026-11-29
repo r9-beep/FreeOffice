@@ -30,6 +30,8 @@ The launcher (**Fo**) gathers every app in one window with tabs, templates, a Le
 
 - **`@` mentions.** Type `@` in almost any text field to link a document from any other app. Hover the link for a live preview of that document; click it to open.
 - **FreeOffice Cloud.** Point the suite at a folder on a NAS or network share and your documents save there (newest file wins, nothing is deleted by a sync).
+- **Designer.** In Slides, Design Ideas read each slide (list, timeline, key number, quote, comparison, photos) and lay it out with our own design models in your theme, with Vision-based photo cropping, matching icons, and — on Macs with Apple Intelligence — on-device understanding and “tighten wording”.
+- **Pro canvas** in Slides and Poster: multi-select, smart guides, groups, layers, rotation, transparency, shadows, gradients, a shape library and image cropping.
 - **Media panel.** Free stock photos from Openverse (public-domain and CC0 by default, with credit lines added automatically for CC BY), every SF Symbol icon, generated backgrounds, and your own image library — in Poster, Slides, Writer and Diagrams.
 - **Themes.** Colourful, Dark, Plain white and Plain dark.
 - **Undo and redo everywhere**, and the full macOS font library in every text-heavy app.

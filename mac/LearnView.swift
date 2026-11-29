@@ -43,6 +43,9 @@ let allGuides: [Guide] = [
         ("square.and.arrow.up", "Excel and CSV", "File → Import or Export .xlsx for Excel, Numbers and Google Sheets, or CSV for the current sheet. ⌘F finds and replaces."),
     ]),
     Guide(key: "slides", title: "Slides", symbol: "rectangle.on.rectangle", intro: "Design and present slide decks with themes, layouts and speaker notes.", steps: [
+        ("wand.and.sparkles", "Designer", "Press Designer (the wand) for Design Ideas. It reads your slide — a list, timeline, key number, quote, comparison or photo — and suggests layouts in your theme. Click one to apply it; ⌘Z undoes. With Apple Intelligence it also understands meaning and can tighten wordy bullets, all on your Mac."),
+        ("cursorarrow.rays", "Pro canvas", "Shift-click or drag across empty space to select several things, then align, spread, group (⌘G) or style them together. Pink guides snap things into line — hold ⌘ while dragging to turn them off."),
+        ("square.3.layers.3d", "Layers, effects and shapes", "The Layers list shows everything on the slide: lock it, hide it, or click to select. Rotate, fade, add shadows and gradients in Effects and Style, crop pictures, and add stars, arrows, callouts and more from Shape."),
         ("at", "Link any document with @", "Type @ in Writer, a Sheets cell, a slide or poster text box, or a Data field or SQL query to pick another document from any app. Hover a mention for a live preview; click it to open."),
         ("rectangle.on.rectangle", "Start from a layout", "New slide offers Title, Title & bullets, Section, Two columns, Text & image, Big statement, Quote and Blank. Everything on a slide is free-form: click to select, drag to move, drag the corner to resize."),
         ("character.cursor.ibeam", "Type on the slide", "Double-click any text to type on the slide itself (Esc to finish). The panel on the right sets font, size, colour, alignment and bullets for the selected item."),
@@ -53,6 +56,7 @@ let allGuides: [Guide] = [
         ("square.and.arrow.up", "Share it", "Export a PDF, a PowerPoint (.pptx) file, a standalone web slideshow, or PNG images of the slides. Footer text and slide numbers are set for the whole deck."),
     ]),
     Guide(key: "poster", title: "Poster", symbol: "paintpalette", intro: "Lay out posters, flyers and social cards.", steps: [
+        ("cursorarrow.rays", "Pro canvas", "Select several things with Shift-click or by dragging a box, then align, spread or group them (⌘G). Smart guides snap to the page and other items. The Layers list locks and hides things, and Effects adds rotation, transparency, shadows and gradients."),
         ("textformat", "Add things", "Use Text, Box, Ellipse, Line and Image in the toolbar. New items land on the page ready to move."),
         ("hand.draw", "Move and resize", "Drag an item to move it; drag the round handle to resize. Arrow keys nudge (hold Shift for bigger steps)."),
         ("character.cursor.ibeam", "Edit text", "Select a text box and type in the panel on the right (double-click jumps there). The panel also sets font, size, colour and alignment."),

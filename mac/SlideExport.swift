@@ -74,7 +74,16 @@ enum PPTX {
     private static func esc(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
-    private static func hex6(_ s: String) -> String { let h = s.replacingOccurrences(of: "#", with: "").uppercased(); return h.count == 6 ? h : "000000" }
+    /// The part of the picture the canvas shows (cover + focal point + zoom), as a PowerPoint source crop.
+    private static func crop(_ el: PEl, _ data: Data) -> String {
+        guard !el.fit, let rep = NSBitmapImageRep(data: data), rep.pixelsWide > 0, rep.pixelsHigh > 0, el.w > 0, el.h > 0 else { return "" }
+        let iw = Double(rep.pixelsWide), ih = Double(rep.pixelsHigh), k = max(el.w / iw, el.h / ih) * max(el.iz, 1)
+        let vw = el.w / (iw * k), vh = el.h / (ih * k)                          // visible fraction of the picture
+        let l = (1 - vw) * el.fx, t = (1 - vh) * el.fy
+        func p(_ v: Double) -> Int { Int((v * 100000).rounded()) }
+        return "<a:srcRect l=\"\(p(l))\" t=\"\(p(t))\" r=\"\(p(1 - vw - l))\" b=\"\(p(1 - vh - t))\"/>"
+    }
+    private static func hex6(_ s: String) -> String { let h = s.replacingOccurrences(of: "#", with: "").uppercased(); return h.count == 6 ? h : h.count == 8 ? String(h.prefix(6)) : "000000" }
     private static func e(_ v: Double) -> Int { Int((v * emu).rounded()) }
     private static let nsA = "http://schemas.openxmlformats.org/drawingml/2006/main", nsR = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", nsP = "http://schemas.openxmlformats.org/presentationml/2006/main"
     private static let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
@@ -94,11 +103,23 @@ enum PPTX {
         var mediaExts = Set<String>()
         for (n, s) in slides.enumerated() {
             var shapes = "", rid = 2, slideRels: [(String, String, String)] = [("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")], nid = 2
-            for el in s.els {
+            for el in s.els where !el.hidden {
                 let x = e(el.x), y = e(el.y), w = e(el.w), h = e(el.type == "line" ? max(el.sw, 1) : el.h)
-                let xfrm = "<a:xfrm><a:off x=\"\(x)\" y=\"\(y)\"/><a:ext cx=\"\(w)\" cy=\"\(h)\"/></a:xfrm>"
-                func fill(_ c: String) -> String { c.isEmpty ? "<a:noFill/>" : "<a:solidFill><a:srgbClr val=\"\(hex6(slideHex(c, th)))\"/></a:solidFill>" }
-                func line(_ c: String, _ wpx: Double) -> String { c.isEmpty || wpx <= 0 ? "<a:ln><a:noFill/></a:ln>" : "<a:ln w=\"\(e(wpx))\"><a:solidFill><a:srgbClr val=\"\(hex6(slideHex(c, th)))\"/></a:solidFill></a:ln>" }
+                let xfrm = "<a:xfrm\(el.rot != 0 ? " rot=\"\(Int(el.rot * 60000))\"" : "")><a:off x=\"\(x)\" y=\"\(y)\"/><a:ext cx=\"\(w)\" cy=\"\(h)\"/></a:xfrm>"
+                func clr(_ c: String) -> String {
+                    let h = slideHex(c, th).replacingOccurrences(of: "#", with: "")
+                    var alpha = el.op
+                    if h.count == 8, let a = Int(h.suffix(2), radix: 16) { alpha *= Double(a) / 255 }
+                    if alpha < 0.999 { return "<a:srgbClr val=\"\(h.prefix(6).uppercased())\"><a:alpha val=\"\(Int(alpha * 100000))\"/></a:srgbClr>" }
+                    return "<a:srgbClr val=\"\(hex6(slideHex(c, th)))\"/>"
+                }
+                func fill(_ c: String) -> String {
+                    if c.isEmpty { return "<a:noFill/>" }
+                    if !el.fill2.isEmpty && c == el.fill { return "<a:gradFill rotWithShape=\"1\"><a:gsLst><a:gs pos=\"0\">\(clr(el.fill))</a:gs><a:gs pos=\"100000\">\(clr(el.fill2))</a:gs></a:gsLst><a:lin ang=\"\(Int(((el.gang - 90).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) * 60000))\" scaled=\"0\"/></a:gradFill>" }
+                    return "<a:solidFill>\(clr(c))</a:solidFill>"
+                }
+                let fx = el.shadow ? "<a:effectLst><a:outerShdw blurRad=\"177800\" dist=\"76200\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"35000\"/></a:srgbClr></a:outerShdw></a:effectLst>" : ""
+                func line(_ c: String, _ wpx: Double) -> String { c.isEmpty || wpx <= 0 ? "<a:ln><a:noFill/></a:ln>" : "<a:ln w=\"\(e(wpx))\"><a:solidFill>\(clr(c))</a:solidFill></a:ln>" }
                 let id = nid; nid += 1
                 switch el.type {
                 case "text":
@@ -110,9 +131,11 @@ enum PPTX {
                         return "<a:p>\(ppr)<a:r><a:rPr lang=\"en-GB\" sz=\"\(sz)\" b=\"\(el.bold ? 1 : 0)\" i=\"\(el.italic ? 1 : 0)\" dirty=\"0\">\(fill(el.color))<a:latin typeface=\"\(esc(slideFont(el.font, th)))\"/></a:rPr><a:t>\(esc(line))</a:t></a:r></a:p>"
                     }.joined()
                     shapes += "<p:sp><p:nvSpPr><p:cNvPr id=\"\(id)\" name=\"Text \(id)\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr>\(xfrm)<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>\(fill(el.fill))<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap=\"square\" lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" anchor=\"\(anchor)\"><a:noAutofit/></a:bodyPr><a:lstStyle/>\(paras)</p:txBody></p:sp>"
+                case "shape":
+                    shapes += "<p:sp><p:nvSpPr><p:cNvPr id=\"\(id)\" name=\"\(CanvasShapes.name(el.kind)) \(id)\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>\(xfrm)<a:prstGeom prst=\"\(CanvasShapes.prst(el.kind))\"><a:avLst/></a:prstGeom>\(fill(el.fill))\(line(el.stroke, el.sw))\(fx)</p:spPr></p:sp>"
                 case "rect", "ellipse":
                     let geom = el.type == "ellipse" ? "<a:prstGeom prst=\"ellipse\"><a:avLst/></a:prstGeom>" : (el.rad > 0 ? "<a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val \(Int(min(50000, el.rad / max(1, min(el.w, el.h)) * 100000)))\"/></a:avLst></a:prstGeom>" : "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>")
-                    shapes += "<p:sp><p:nvSpPr><p:cNvPr id=\"\(id)\" name=\"Shape \(id)\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>\(xfrm)\(geom)\(fill(el.fill))\(line(el.stroke, el.sw))</p:spPr></p:sp>"
+                    shapes += "<p:sp><p:nvSpPr><p:cNvPr id=\"\(id)\" name=\"Shape \(id)\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>\(xfrm)\(geom)\(fill(el.fill))\(line(el.stroke, el.sw))\(fx)</p:spPr></p:sp>"
                 case "line":
                     let lineColor = el.stroke.isEmpty ? "fg" : el.stroke
                     shapes += "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"\(id)\" name=\"Line \(id)\"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x=\"\(x)\" y=\"\(y)\"/><a:ext cx=\"\(w)\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>\(line(lineColor, max(el.sw, 1)))</p:spPr></p:cxnSp>"
@@ -121,7 +144,7 @@ enum PPTX {
                     let ext = el.src.hasPrefix("data:image/png") ? "png" : "jpeg"; mediaExts.insert(ext)
                     let name = "image\(n + 1)-\(id).\(ext)"; try data.write(to: root.appendingPathComponent("ppt/media/\(name)"))
                     let r = "rId\(rid)"; rid += 1; slideRels.append((r, "image", "../media/\(name)"))
-                    shapes += "<p:pic><p:nvPicPr><p:cNvPr id=\"\(id)\" name=\"Picture \(id)\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"\(r)\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>\(xfrm)<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
+                    shapes += "<p:pic><p:nvPicPr><p:cNvPr id=\"\(id)\" name=\"Picture \(id)\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"\(r)\"\(el.op < 0.999 ? "><a:alphaModFix amt=\"\(Int(el.op * 100000))\"/></a:blip>" : "/>")\(crop(el, data))<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>\(xfrm)<a:prstGeom prst=\"\(el.rad > 0 ? "roundRect" : "rect")\"><a:avLst/></a:prstGeom>\(fx)</p:spPr></p:pic>"
                 }
             }
             let bg = hex6(slideHex(s.bg.isEmpty ? "bg" : s.bg, th))

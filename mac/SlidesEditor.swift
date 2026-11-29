@@ -11,6 +11,8 @@ private let bgPresets: [(String, String)] = [("White", "#ffffff"), ("Light grey"
 struct SlidesEditorView: View {
     @StateObject private var m: SlidesModel
     @State private var showMedia = false
+    @State private var showDesigner = ProcessInfo.processInfo.environment["FO_DESIGNER"] != nil
+    @StateObject private var designer = DesignerModel()
     let docTab: Tab
     init(id: String, dir: URL, tab: Tab) {
         let model = (tab.editorModel as? SlidesModel) ?? { let x = SlidesModel(id: id, dir: dir); tab.editorModel = x; return x }()
@@ -25,7 +27,8 @@ struct SlidesEditorView: View {
                 CanvasSurface(m: m)
                 if m.notesOpen { notesPane.padding(.horizontal, 14).padding(.bottom, 10) }
             }
-            ElementInspector(m: m, themeFonts: true) { slideSettings }
+            if showDesigner { DesignerPanel(m: m, d: designer) { showDesigner = false } }
+            else { ElementInspector(m: m, themeFonts: true) { slideSettings } }
         }
         .toolbar(removing: .title)
         .toolbar {
@@ -33,11 +36,12 @@ struct SlidesEditorView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { m.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 Button { m.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                Button { showDesigner.toggle() } label: { Label("Designer", systemImage: "wand.and.sparkles") }.help("Design Ideas for this slide")
                 Button { Presenter.start(m.slides, m.deck, m.images, from: m.cur) } label: { Label("Present", systemImage: "play.fill") }
             }
         }
         .onChange(of: m.title, initial: true) { _, t in docTab.title = t.isEmpty ? "Untitled presentation" : t }
-        .onChange(of: m.selected) { _, _ in m.sel = nil; m.editing = nil }
+        .onChange(of: m.selected) { _, _ in m.sel = nil; m.multi = []; m.editing = nil }
         .onAppear { docTab.onUndo = { m.undo() }; docTab.onRedo = { m.redo() } }
         .onDisappear { m.saver.flush() }
         .sheet(isPresented: $showMedia) { MediaPanel(onPick: { m.addMedia($0) }, aspect: CGSize(width: m.page.w * 1.5, height: m.page.h * 1.5)) }
@@ -87,6 +91,8 @@ struct SlidesEditorView: View {
                         Button("Rounded rectangle") { m.addDefault("rect"); if let i = m.index { m.els[i].rad = 28 } }
                         Button("Ellipse") { m.addDefault("ellipse") }
                         Button("Line") { m.addDefault("line") }
+                        Divider()
+                        ForEach(CanvasShapes.all, id: \.kind) { s in Button(s.name) { m.addShape(s.kind) } }
                     } label: { Label("Shape", systemImage: "square.on.circle") }.menuStyle(.borderlessButton).fixedSize()
                     Button { m.addImage() } label: { Label("Image", systemImage: "photo") }
                     Button { showMedia = true } label: { Label("Media", systemImage: "photo.on.rectangle.angled") }.help("Free photos, icons and backgrounds")

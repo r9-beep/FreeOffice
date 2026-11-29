@@ -19,6 +19,7 @@ final class PosterModel: ObservableObject, CanvasHost {
     @Published var bg: String { didSet { if ready { history.record(PosterState(els: els, bg: oldValue, sizeName: sizeName)); saver.touch() } } }
     @Published var els: [PEl] { didSet { if ready { history.record(PosterState(els: oldValue, bg: bg, sizeName: sizeName)); saver.touch() } } }
     @Published var sel: Int?
+    @Published var multi = Set<Int>()
     @Published var editing: Int?
     @Published var zoom: Double = 0          // 0 = fit
     @Published var savedAt: Date?
@@ -83,18 +84,24 @@ final class PosterModel: ObservableObject, CanvasHost {
     /// One page as absolutely-positioned HTML (used by Poster and Slides exports).
     static func pageHTML(_ els: [PEl], bg: String, w: Double, h: Double, resolveColor: (String) -> String, resolveFont: (String) -> String) -> String {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
-        let body = els.map { e -> String in
+        func paint(_ e: PEl) -> String { e.fill2.isEmpty ? (e.fill.isEmpty ? "transparent" : resolveColor(e.fill)) : "linear-gradient(\(Int(e.gang))deg,\(resolveColor(e.fill)),\(resolveColor(e.fill2)))" }
+        let body = els.filter { !$0.hidden }.map { e -> String in
             var css = "position:absolute;box-sizing:border-box;left:\(e.x)px;top:\(e.y)px;width:\(e.w)px;height:\(e.h)px;"
+            if e.rot != 0 { css += "transform:rotate(\(e.rot)deg);" }; if e.op != 1 { css += "opacity:\(e.op);" }
+            if e.shadow { css += e.type == "shape" ? "filter:drop-shadow(0 6px 14px rgba(0,0,0,.35));" : "box-shadow:0 6px 28px rgba(0,0,0,.35);" }
             switch e.type {
             case "text":
                 let lines = e.bullets ? e.text.components(separatedBy: "\n").map { $0.isEmpty ? $0 : "•  " + $0 }.joined(separator: "\n") : e.text
                 let justify = e.valign == "middle" ? "center" : e.valign == "bottom" ? "flex-end" : "flex-start"
-                return "<div style=\"\(css)display:flex;flex-direction:column;justify-content:\(justify);overflow:hidden;font:\(e.italic ? "italic " : "")\(e.bold ? 700 : 400) \(e.size)px/1.2 '\(resolveFont(e.font))',Helvetica,sans-serif;color:\(resolveColor(e.color));text-align:\(e.align);\(e.fill.isEmpty ? "" : "background:\(resolveColor(e.fill));")\"><div style=\"white-space:pre-wrap\">\(esc(lines))</div></div>"
+                return "<div style=\"\(css)display:flex;flex-direction:column;justify-content:\(justify);overflow:hidden;font:\(e.italic ? "italic " : "")\(e.bold ? 700 : 400) \(e.size)px/\(String(format: "%.2f", 1.2 + e.ls / max(e.size, 1))) '\(resolveFont(e.font))',Helvetica,sans-serif;letter-spacing:\(e.ks)px;color:\(resolveColor(e.color));text-align:\(e.align);\(e.fill.isEmpty ? "" : "background:\(paint(e));")\"><div style=\"white-space:pre-wrap\">\(esc(lines))</div></div>"
             case "rect", "ellipse":
-                css += "background:\(e.fill.isEmpty ? "transparent" : resolveColor(e.fill));border:\(e.sw)px solid \(e.stroke.isEmpty ? "transparent" : resolveColor(e.stroke));border-radius:\(e.type == "ellipse" ? "50%" : "\(e.rad)px");"
+                css += "background:\(paint(e));border:\(e.sw)px solid \(e.stroke.isEmpty ? "transparent" : resolveColor(e.stroke));border-radius:\(e.type == "ellipse" ? "50%" : "\(e.rad)px");"
                 return "<div style=\"\(css)\"></div>"
+            case "shape":
+                let poly = CanvasShapes.points(e.kind).map { "\(Int($0.x * 100))% \(Int($0.y * 100))%" }.joined(separator: ",")
+                return "<div style=\"\(css)\"><div style=\"width:100%;height:100%;background:\(paint(e));clip-path:polygon(\(poly))\"></div></div>"
             case "line": return "<div style=\"\(css)height:0;border-top:\(e.sw)px solid \(resolveColor(e.stroke))\"></div>"
-            default: return "<img src=\"\(e.src)\" style=\"\(css)object-fit:cover\">"
+            default: return "<img src=\"\(e.src)\" style=\"\(css)object-fit:\(e.fit ? "contain" : "cover");object-position:\(Int(e.fx * 100))% \(Int(e.fy * 100))%;border-radius:\(e.rad)px\">"
             }
         }.joined()
         return "<div style=\"position:relative;width:\(w)px;height:\(h)px;background:\(resolveColor(bg));overflow:hidden\">\(body)</div>"
@@ -131,6 +138,7 @@ struct PosterEditorView: View {
                 Button { m.addDefault("text") } label: { Label("Text", systemImage: "textformat") }
                 Button { m.addDefault("rect") } label: { Label("Box", systemImage: "rectangle") }
                 Button { m.addDefault("ellipse") } label: { Label("Ellipse", systemImage: "circle") }
+                Menu { ForEach(CanvasShapes.all, id: \.kind) { s in Button(s.name) { m.addShape(s.kind) } } } label: { Label("Shapes", systemImage: "star.square.on.square") }
                 Button { m.addDefault("line") } label: { Label("Line", systemImage: "line.diagonal") }
                 Button { m.addImage() } label: { Label("Image", systemImage: "photo") }
                 Button { showMedia = true } label: { Label("Media", systemImage: "photo.on.rectangle.angled") }.help("Free photos, icons and backgrounds")
