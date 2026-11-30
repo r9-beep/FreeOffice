@@ -82,10 +82,10 @@ final class PosterModel: ObservableObject, CanvasHost {
     }
 
     /// One page as absolutely-positioned HTML (used by Poster and Slides exports).
-    static func pageHTML(_ els: [PEl], bg: String, w: Double, h: Double, resolveColor: (String) -> String, resolveFont: (String) -> String) -> String {
+    static func pageHTML(_ els: [PEl], bg: String, w: Double, h: Double, resolveColor: (String) -> String, resolveFont: (String) -> String, attrs: ((PEl) -> String)? = nil) -> String {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
         func paint(_ e: PEl) -> String { e.fill2.isEmpty ? (e.fill.isEmpty ? "transparent" : resolveColor(e.fill)) : "linear-gradient(\(Int(e.gang))deg,\(resolveColor(e.fill)),\(resolveColor(e.fill2)))" }
-        let body = els.filter { !$0.hidden }.map { e -> String in
+        func elementHTML(_ e: PEl) -> String {
             var css = "position:absolute;box-sizing:border-box;left:\(e.x)px;top:\(e.y)px;width:\(e.w)px;height:\(e.h)px;"
             if e.rot != 0 { css += "transform:rotate(\(e.rot)deg);" }; if e.op != 1 { css += "opacity:\(e.op);" }
             if e.shadow { css += e.type == "shape" ? "filter:drop-shadow(0 6px 14px rgba(0,0,0,.35));" : "box-shadow:0 6px 28px rgba(0,0,0,.35);" }
@@ -103,6 +103,10 @@ final class PosterModel: ObservableObject, CanvasHost {
             case "line": return "<div style=\"\(css)height:0;border-top:\(e.sw)px solid \(resolveColor(e.stroke))\"></div>"
             default: return "<img src=\"\(e.src)\" style=\"\(css)object-fit:\(e.fit ? "contain" : "cover");object-position:\(Int(e.fx * 100))% \(Int(e.fy * 100))%;border-radius:\(e.rad)px\">"
             }
+        }
+        let body = els.filter { !$0.hidden }.map { e -> String in
+            let x = elementHTML(e); guard let a = attrs?(e), !a.isEmpty else { return x }
+            return String(x.prefix(4)) + " " + a + String(x.dropFirst(4))        // every element starts "<div" or "<img"
         }.joined()
         return "<div style=\"position:relative;width:\(w)px;height:\(h)px;background:\(resolveColor(bg));overflow:hidden\">\(body)</div>"
     }

@@ -45,8 +45,9 @@ struct Slide: Identifiable, Equatable {
     var bg = ""                // "" = theme background, otherwise a hex colour
     var notes = ""
     var transition = ""        // "" = deck default
+    var secs = 0.0             // rehearsed time on this slide (0 = none)
 }
-struct DeckSettings: Equatable { var theme = "light"; var footer = ""; var numbers = false; var transition = "fade" }
+struct DeckSettings: Equatable { var theme = "light"; var footer = ""; var numbers = false; var transition = "fade"; var auto = false; var loop = false }
 struct DeckState: Equatable { var slides: [Slide]; var deck: DeckSettings }
 
 // MARK: layouts
@@ -117,6 +118,7 @@ final class SlidesModel: ObservableObject, CanvasHost {
         if let data = try? Data(contentsOf: saver.url), let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
             t = (o["title"] as? String) ?? ""
             d.theme = (o["theme"] as? String) ?? "light"; d.footer = (o["footer"] as? String) ?? ""; d.numbers = (o["numbers"] as? Bool) ?? false; d.transition = (o["transition"] as? String) ?? "fade"
+            d.auto = (o["auto"] as? Bool) ?? false; d.loop = (o["loop"] as? Bool) ?? false
             s = ((o["slides"] as? [[String: Any]]) ?? []).map { SlidesModel.parseSlide($0) }
         }
         if s.isEmpty { s = [Slide(els: layoutElements(.title))] }
@@ -130,7 +132,7 @@ final class SlidesModel: ObservableObject, CanvasHost {
     /// Reads the current format, and converts older slides ({t, b, theme, font}) into free-form elements.
     static func parseSlide(_ o: [String: Any]) -> Slide {
         if let arr = o["els"] as? [[String: Any]] {
-            return Slide(els: arr.compactMap(PEl.init), bg: (o["bg"] as? String) ?? "", notes: (o["notes"] as? String) ?? "", transition: (o["transition"] as? String) ?? "")
+            return Slide(els: arr.compactMap(PEl.init), bg: (o["bg"] as? String) ?? "", notes: (o["notes"] as? String) ?? "", transition: (o["transition"] as? String) ?? "", secs: (o["secs"] as? NSNumber)?.doubleValue ?? 0)
         }
         let legacyTheme = (o["theme"] as? String) ?? "", font = (o["font"] as? String) ?? ""
         var s = Slide(els: layoutElements(.content))
@@ -145,9 +147,9 @@ final class SlidesModel: ObservableObject, CanvasHost {
         let texts = { (s: Slide) in s.els.filter { $0.type == "text" }.map(\.text) }
         let arr: [[String: Any]] = slides.map { s in
             let t = texts(s)
-            return ["els": s.els.map(\.dict), "bg": s.bg, "notes": s.notes, "transition": s.transition, "t": t.first ?? "", "b": t.count > 1 ? t[1...].joined(separator: "\n") : "", "theme": ""]   // t/b keep older readers working
+            return ["els": s.els.map(\.dict), "bg": s.bg, "notes": s.notes, "transition": s.transition, "secs": s.secs, "t": t.first ?? "", "b": t.count > 1 ? t[1...].joined(separator: "\n") : "", "theme": ""]   // t/b keep older readers working
         }
-        let o: [String: Any] = ["title": title, "theme": deck.theme, "footer": deck.footer, "numbers": deck.numbers, "transition": deck.transition, "slides": arr, "modified": nowMillis()]
+        let o: [String: Any] = ["title": title, "theme": deck.theme, "footer": deck.footer, "numbers": deck.numbers, "transition": deck.transition, "auto": deck.auto, "loop": deck.loop, "slides": arr, "modified": nowMillis()]
         return try? JSONSerialization.data(withJSONObject: o)
     }
 

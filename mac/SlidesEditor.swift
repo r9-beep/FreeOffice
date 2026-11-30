@@ -5,13 +5,13 @@
 import SwiftUI
 import AppKit
 
-private let transitions: [(String, String)] = [("None", "none"), ("Fade", "fade"), ("Slide", "slide"), ("Push", "push"), ("Zoom", "zoom")]
 private let bgPresets: [(String, String)] = [("White", "#ffffff"), ("Light grey", "#f2f2f4"), ("Midnight", "#14213d"), ("Blue", "#3b6cf6"), ("Green", "#10291f"), ("Warm", "#f6f1e7"), ("Black", "#000000")]
 
 struct SlidesEditorView: View {
     @StateObject private var m: SlidesModel
     @State private var showMedia = false
     @State private var showDesigner = ProcessInfo.processInfo.environment["FO_DESIGNER"] != nil
+    @State private var showAnimate = ProcessInfo.processInfo.environment["FO_ANIMATE"] != nil
     @StateObject private var designer = DesignerModel()
     let docTab: Tab
     init(id: String, dir: URL, tab: Tab) {
@@ -27,7 +27,8 @@ struct SlidesEditorView: View {
                 CanvasSurface(m: m)
                 if m.notesOpen { notesPane.padding(.horizontal, 14).padding(.bottom, 10) }
             }
-            if showDesigner { DesignerPanel(m: m, d: designer) { showDesigner = false } }
+            if showAnimate { AnimatePanel(m: m) { showAnimate = false } }
+            else if showDesigner { DesignerPanel(m: m, d: designer) { showDesigner = false } }
             else { ElementInspector(m: m, themeFonts: true) { slideSettings } }
         }
         .toolbar(removing: .title)
@@ -36,7 +37,8 @@ struct SlidesEditorView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { m.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 Button { m.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                Button { showDesigner.toggle() } label: { Label("Designer", systemImage: "wand.and.sparkles") }.help("Design Ideas for this slide")
+                Button { showDesigner.toggle(); showAnimate = false } label: { Label("Designer", systemImage: "wand.and.sparkles") }.help("Design Ideas for this slide")
+                Button { showAnimate.toggle(); showDesigner = false } label: { Label("Animate", systemImage: "sparkles.rectangle.stack") }.help("Transitions, builds and timings")
                 Button { Presenter.start(m.slides, m.deck, m.images, from: m.cur) } label: { Label("Present", systemImage: "play.fill") }
             }
         }
@@ -52,7 +54,11 @@ struct SlidesEditorView: View {
         List(selection: $m.selected) {
             ForEach(Array(m.slides.enumerated()), id: \.element.id) { i, s in
                 HStack(alignment: .top, spacing: 6) {
-                    Text("\(i + 1)").font(.fo(.caption)).foregroundStyle(.secondary).frame(width: 18)
+                    VStack(spacing: 4) {
+                        Text("\(i + 1)").font(.fo(.caption)).foregroundStyle(.secondary)
+                        if !Builds.ordered(s.els).isEmpty || (s.transition.isEmpty ? m.deck.transition : s.transition) == "morph" { Image(systemName: "sparkles").font(.system(size: 9)).foregroundStyle(.secondary).help("This slide has animation") }
+                        if s.secs > 0 { Image(systemName: "stopwatch").font(.system(size: 9)).foregroundStyle(.secondary).help("Rehearsed timing") }
+                    }.frame(width: 18)
                     SlideThumb(slide: s, deck: m.deck, number: i + 1, images: m.images, width: 150).clipShape(.rect(cornerRadius: 6))
                         .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(m.selected == s.id ? Color.accentColor : .black.opacity(0.18), lineWidth: m.selected == s.id ? 2.5 : 0.5) }
                         .allowsHitTesting(false)
@@ -105,9 +111,7 @@ struct SlidesEditorView: View {
                         ForEach(bgPresets, id: \.1) { n, h in Button { m.setBackground(h) } label: { Label(n, systemImage: "circle.fill").foregroundStyle(Color(hex: h)) } }
                         Divider(); Button("Theme background") { m.setBackground("") }
                     } label: { Label("Background", systemImage: "rectangle.fill") }.menuStyle(.borderlessButton).fixedSize()
-                    Menu {
-                        ForEach(transitions, id: \.1) { n, t in Button(n) { m.deck.transition = t } }
-                    } label: { Label("Transition", systemImage: "sparkles.tv") }.menuStyle(.borderlessButton).fixedSize()
+                    Button { showAnimate.toggle(); showDesigner = false } label: { Label("Animate", systemImage: "sparkles.rectangle.stack") }.help("Transitions, Morph, builds and timings")
                 }
                 group {
                     Button { Presenter.start(m.slides, m.deck, m.images, from: m.cur) } label: { Label("Present", systemImage: "play.fill") }
@@ -154,7 +158,7 @@ struct SlidesEditorView: View {
                     Button("Theme") { m.setBackground("") }.buttonStyle(.glass).font(.fo(.caption))
                 }
                 Picker("Transition", selection: Binding(get: { m.slides[m.cur].transition }, set: { m.setTransition($0) })) {
-                    Text("Deck default").tag(""); ForEach(transitions, id: \.1) { Text($0.0).tag($0.1) }
+                    Text("Deck default").tag(""); ForEach(Motion.transitions, id: \.id) { Text($0.name).tag($0.id) }
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading).glassEffect(.regular, in: .rect(cornerRadius: 16))
@@ -162,7 +166,7 @@ struct SlidesEditorView: View {
                 Text("EVERY SLIDE").font(.fo(.caption).weight(.semibold)).foregroundStyle(.secondary)
                 TextField("Footer text", text: $m.deck.footer).textFieldStyle(.roundedBorder)
                 Toggle("Slide numbers", isOn: $m.deck.numbers)
-                Picker("Transition", selection: $m.deck.transition) { ForEach(transitions, id: \.1) { Text($0.0).tag($0.1) } }
+                Picker("Transition", selection: $m.deck.transition) { ForEach(Motion.transitions, id: \.id) { Text($0.name).tag($0.id) } }
                 if let s = m.savedAt { Text("Saved \(s, format: .dateTime.hour().minute())").font(.fo(.caption)).foregroundStyle(.secondary) }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading).glassEffect(.regular, in: .rect(cornerRadius: 16))

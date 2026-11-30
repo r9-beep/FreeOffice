@@ -24,6 +24,8 @@ struct PEl: Identifiable, Equatable {
     var ls = 0.0, ks = 0.0                 // text: extra line spacing, letter spacing
     var hidden = false, locked = false
     var group = 0                          // elements sharing a non-zero group move and select together
+    var anim = "", aord = 0, atrig = ""     // build animation: entrance effect, order, trigger ("" on click · "with" · "after" previous)
+    var adur = 0.5, adel = 0.0             // build duration and extra delay (seconds)
 
     init(id: Int, type: String, x: Double, y: Double, w: Double, h: Double) { self.id = id; self.type = type; self.x = x; self.y = y; self.w = w; self.h = h }
     init?(_ d: [String: Any]) {
@@ -40,6 +42,7 @@ struct PEl: Identifiable, Equatable {
         kind = (d["kind"] as? String) ?? ""; rot = num("rot") ?? 0; op = num("op") ?? 1; shadow = flag("shadow")
         fill2 = (d["fill2"] as? String) ?? ""; gang = num("gang") ?? 90; ls = num("ls") ?? 0; ks = num("ks") ?? 0
         hidden = flag("hidden"); locked = flag("locked"); group = (d["group"] as? NSNumber)?.intValue ?? 0
+        anim = (d["anim"] as? String) ?? ""; aord = (d["aord"] as? NSNumber)?.intValue ?? 0; atrig = (d["atrig"] as? String) ?? ""; adur = num("adur") ?? 0.5; adel = num("adel") ?? 0
     }
     var dict: [String: Any] {
         var o: [String: Any] = ["id": id, "type": type, "x": x.rounded(), "y": y.rounded(), "w": w.rounded(), "h": h.rounded()]
@@ -54,6 +57,7 @@ struct PEl: Identifiable, Equatable {
         if rot != 0 { o["rot"] = rot }; if op != 1 { o["op"] = op }; if shadow { o["shadow"] = true }
         if !fill2.isEmpty { o["fill2"] = fill2; o["gang"] = gang }
         if hidden { o["hidden"] = true }; if locked { o["locked"] = true }; if group != 0 { o["group"] = group }
+        if !anim.isEmpty { o["anim"] = anim; o["aord"] = aord; if !atrig.isEmpty { o["atrig"] = atrig }; if adur != 0.5 { o["adur"] = adur }; if adel != 0 { o["adel"] = adel } }
         return o
     }
     var frame: CGRect { CGRect(x: x, y: y, width: w, height: type == "line" ? max(sw, 1) : h) }
@@ -264,6 +268,7 @@ struct CanvasPage<M: CanvasHost>: View {
     @ObservedObject var m: M
     var interactive: Bool
     var zoom: Double = 1
+    var build: StageBuild? = nil              // set by the presenter: which elements are still waiting to build in
     @State private var dragStart: [Int: (Double, Double)] = [:]
     @State private var sizeStart: [Int: (Double, Double)] = [:]
     @State private var guides: [(vertical: Bool, pos: Double)] = []
@@ -333,6 +338,8 @@ struct CanvasPage<M: CanvasHost>: View {
             }
             .overlay { if inSel { Rectangle().stroke(e.locked ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: (m.editing == e.id ? 1 : 2) / max(zoom, 0.2), dash: m.selection.count > 1 ? [5 / z, 3 / z] : [])).padding(-1).allowsHitTesting(false) } }
             .rotationEffect(.degrees(e.rot))
+            .modifier(Entrance(e: e, effect: build == nil ? "" : e.anim, on: !(build?.hidden.contains(e.id) ?? false), page: m.page))
+            .animation(entranceAnimation(e), value: build?.hidden.contains(e.id) ?? false)
             .offset(x: e.x, y: e.y)
             .onTapGesture(count: 2) { if interactive { m.select(e.id); if e.type == "text" && !e.locked { m.editing = e.id } } }
             .onTapGesture { if interactive { m.select(e.id, extend: NSEvent.modifierFlags.contains(.shift)) } }
@@ -347,6 +354,13 @@ struct CanvasPage<M: CanvasHost>: View {
                 } else { guides = [] }
                 for i in m.els.indices { if let s = dragStart[m.els[i].id] { m.els[i].x = s.0 + dx; m.els[i].y = s.1 + dy } }
             }.onEnded { _ in dragStart = [:]; guides = [] } : nil)
+    }
+
+    func entranceAnimation(_ e: PEl) -> Animation? {
+        guard let b = build, !e.anim.isEmpty else { return nil }
+        if b.hidden.contains(e.id) { return .easeIn(duration: 0.15) }
+        let t = b.timing[e.id] ?? (0, e.adur)
+        return (e.anim == "pop" ? Animation.spring(response: max(t.dur, 0.2), dampingFraction: 0.55) : .easeOut(duration: t.dur)).delay(t.delay)
     }
 
     func displayText(_ e: PEl) -> String {
