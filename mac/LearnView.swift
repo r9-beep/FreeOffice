@@ -13,6 +13,10 @@ struct Guide: Identifiable {
 
 let allGuides: [Guide] = [
     Guide(key: nil, title: "Welcome to FreeOffice", symbol: "hand.wave.fill", intro: "Five apps, one window. Everything you make is saved automatically.", steps: [
+        ("magnifyingglass", "Go to anything", "Press ⇧⌘P to jump anywhere: open a document by name, start a new one, switch theme, or search the text inside every file you have. Type a few letters and press Return."),
+        ("clock.arrow.circlepath", "Version history", "FreeOffice quietly keeps earlier versions of your documents. Open one and press ⌥⌘Y (or Go to anything ▸ Version history) to see them, preview the text, and restore. Today's version is kept, so a restore can be undone."),
+        ("music.note", "Music in the sidebar", "When Spotify or Apple Music is playing, a small player appears at the bottom of the sidebar with play, pause, skip and the cover art. The first time, macOS asks to let FreeOffice control your music app. Hide it from Go to anything."),
+        ("keyboard", "Keyboard shortcuts", "Press ⌘/ for every shortcut in one place."),
         ("square.on.square", "Work in tabs", "Open as many documents as you like. Click + for a new tab, and switch between files, apps and this guide without leaving the window."),
         ("sidebar.left", "Use the sidebar", "Under Create, every app lists its templates. Click one to start from it, or choose “Blank” for an empty file."),
         ("sparkles.rectangle.stack", "Start from a template", "Cover letters, budgets, pitch decks, posters, databases — templates are real documents you can edit freely."),
@@ -24,6 +28,7 @@ let allGuides: [Guide] = [
     Guide(key: "writer", title: "Writer", symbol: "doc.text", intro: "A full word processor with styles, lists, tables, images and Word export.", steps: [
         ("at", "Link any document with @", "Type @ in Writer, a Sheets cell, a slide or poster text box, or a Data field or SQL query to pick another document from any app. Hover a mention for a live preview; click it to open."),
         ("textformat", "Fonts and styles", "The ribbon lists every installed font. The Style menu has Title, Subtitle, Headings 1–3, Body, Quote and Code. Select text first for character changes; paragraph changes apply to the whole paragraph."),
+        ("rectangle.center.inset.filled", "Focus mode", "Press ⌃⌘F (or View ▸ Focus mode) to hide everything but the page. Esc brings the ribbon back."),
         ("text.bubble", "Comments and tracked changes", "Review ▸ New comment (⌥⌘M) starts a conversation on the selected text; reply or resolve in the Review panel. Turn on Track changes (⇧⌘T) and your edits are marked instead of applied — accept or reject them one by one or all at once. Everything travels in Word files."),
         ("list.bullet.rectangle", "Contents, footnotes and pages", "Insert ▸ Table of contents builds a clickable list from your headings (Review ▸ Update to refresh it). Insert ▸ Footnote adds numbered notes, kept in order. View ▸ Page setup sets paper, margins, headers, footers and page numbers for PDF, printing and Word."),
         ("keyboard", "Type Markdown", "At the start of a line type # then a space for a heading (## and ### for smaller ones), - or * for bullets, 1. for a numbered list, or > for a quote. It converts as you type."),

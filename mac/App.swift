@@ -37,6 +37,8 @@ struct FreeOfficeApp: App {
                 Button("Heading 2") { model.current?.onFormat?("h2") }.keyboardShortcut("2", modifiers: [.command, .option])
                 Button("Heading 3") { model.current?.onFormat?("h3") }.keyboardShortcut("3", modifiers: [.command, .option])
                 Button("Body Text") { model.current?.onFormat?("body") }.keyboardShortcut("0", modifiers: [.command, .option])
+                Divider()
+                Button("Focus Mode") { model.current?.onFormat?("focus") }.keyboardShortcut("f", modifiers: [.command, .control])
             }
             CommandMenu("Theme") {
                 Picker("Theme", selection: Binding(get: { model.storage.theme }, set: { model.storage.theme = $0 })) {
@@ -63,6 +65,10 @@ struct FreeOfficeApp: App {
                 Button("FreeOffice Cloud") { model.openCloud() }
                 Button("Learn") { model.openLearn(nil) }
                 Button("Show Files in Finder") { model.revealStore() }
+                Divider()
+                Button("Go to Anything…") { model.togglePalette() }.keyboardShortcut("p", modifiers: [.command, .shift])
+                Button("Version History…") { model.openCurrentVersions() }.keyboardShortcut("y", modifiers: [.command, .option])
+                Button("Keyboard Shortcuts") { model.shortcutsOpen = true }.keyboardShortcut("/", modifiers: .command)
             }
         }
     }

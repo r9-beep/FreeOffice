@@ -256,6 +256,7 @@ struct WriterView: View {
     @State private var outlineOpen = false
     @State private var showMedia = false
     @State private var showPage = false
+    @State private var focus = false
     let tab: Tab
     init(id: String, dir: URL, tab: Tab) { _doc = StateObject(wrappedValue: WriterDoc(id: id, dir: dir)); self.tab = tab }
 
@@ -344,6 +345,7 @@ struct WriterView: View {
                             Menu("Margins") { Button("Narrow") { doc.setMargin(0) }; Button("Normal") { doc.setMargin(1) }; Button("Wide") { doc.setMargin(2) } }
                             Button("Page setup…") { showPage = true }
                             Button("Ruler") { doc.toggleRuler() }
+                            Button("Focus mode") { focus = true }
                         } label: { Label("View", systemImage: "rectangle.expand.vertical") }.menuStyle(.borderlessButton).fixedSize()
                     }
                     group {
@@ -385,9 +387,9 @@ struct WriterView: View {
         ZStack {
             Backdrop()
             HStack(alignment: .top, spacing: 14) {
-                if outlineOpen { outlinePanel.padding(.top, 12) }
+                if outlineOpen && !focus { outlinePanel.padding(.top, 12) }
                 VStack(spacing: 12) {
-                    ribbon
+                    if !focus { ribbon }
                     WriterText(doc: doc)
                         .frame(maxWidth: doc.page.screenWidth)
                         .clipShape(.rect(cornerRadius: 6))
@@ -395,12 +397,13 @@ struct WriterView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
-                if doc.panelOpen { ReviewPanel(doc: doc).padding(.top, 12) }
+                if doc.panelOpen && !focus { ReviewPanel(doc: doc).padding(.top, 12) }
             }
             .padding(.horizontal, 14).padding(.bottom, 18)
         }
         .overlay(alignment: .bottom) {
-            HStack(spacing: 10) {
+            if focus { Text("\(doc.words) words  ·  Esc to leave focus mode").font(.fo(.caption)).foregroundStyle(.white.opacity(0.55)).padding(.bottom, 12) }
+            else { HStack(spacing: 10) {
                 Image(systemName: "textformat.size")
                 Text("\(doc.words) words")
                 Text("· \(doc.chars) characters · \(max(1, Int((Double(doc.words) / 230).rounded(.up)))) min read")
@@ -409,8 +412,10 @@ struct WriterView: View {
             }
             .font(.fo(.caption)).padding(.horizontal, 14).padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, 14)
+            .padding(.bottom, 14) }
         }
+        .animation(.easeInOut(duration: 0.25), value: focus)
+        .onExitCommand { if focus { focus = false } }
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -430,6 +435,7 @@ struct WriterView: View {
                 case "underline": doc.toggleLine(.underlineStyle); case "strike": doc.toggleLine(.strikethroughStyle)
                 case "link": doc.insertLink(); case "bullets": doc.toggleBullets(); case "numbers": doc.toggleNumbering()
                 case "indent": doc.indent(1); case "outdent": doc.indent(-1)
+                case "focus": focus.toggle(); case "review": doc.panelOpen.toggle()
                 case "h1": doc.applyStyle(.h1); case "h2": doc.applyStyle(.h2); case "h3": doc.applyStyle(.h3); case "body": doc.applyStyle(.body)
                 default: break
                 }

@@ -61,6 +61,13 @@ final class Model: ObservableObject {
     @Published var files: [FileEntry] = []
     let storage = Storage()
     let updater: Updater
+    @Published var paletteOpen = false
+    @Published var shortcutsOpen = false
+    @Published var versionsOpen = false
+    var versionsTarget: (String, String)?
+    let index = ContentIndex()
+    let player = NowPlaying()
+    let versions: VersionStore
 
     let appKey = (Bundle.main.object(forInfoDictionaryKey: "FOApp") as? String) ?? ""
     let appName = (Bundle.main.object(forInfoDictionaryKey: "FOName") as? String) ?? "FreeOffice"
@@ -72,12 +79,14 @@ final class Model: ObservableObject {
 
     init() {
         updater = Updater(storage: storage)
+        versions = VersionStore(local: storage.localDir)
         Model.shared = self
         let home = Tab(.home, title: "Home")
         tabs = [home]; selected = home.id
         reloadFiles()
         storage.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.reloadFiles() } }.store(in: &bag)
 
+        versions.start(storage: storage); player.start()
         let queued = Model.pendingURLs; Model.pendingURLs = []
         DispatchQueue.main.async { for u in queued { DocLinks.open(url: u) } }
         // Launch hooks (handy for scripting/testing): FO_TEMPLATE=<id>, FO_OPEN=<app key> (+ FO_DOC=<id>), FO_TAB=cloud|learn
@@ -171,4 +180,18 @@ final class Model: ObservableObject {
         reloadFiles()
     }
     func revealStore() { NSWorkspace.shared.open(storage.activeDir) }
+
+    // MARK: everyday helpers
+    func openPalette() { index.refresh(files, storage: storage); paletteOpen = true }
+    func togglePalette() { if paletteOpen { paletteOpen = false } else { openPalette() } }
+    func openVersions(app: String, doc: String) { versionsTarget = (app, doc); versionsOpen = true }
+    func openCurrentVersions() { if case .doc(let k, let id)? = current?.kind { openVersions(app: k, doc: id) } }
+    /// Closes the document (so it saves its latest state), puts the old version back, and reopens it.
+    func restoreVersion(_ v: DocVersion, file: URL, app: String, doc: String) {
+        for t in tabs where t.kind == .doc(app, doc) { close(t) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            _ = versions.restore(v, over: file); reloadFiles()
+            if let a = appFor(app) { open(a, doc: doc) }
+        }
+    }
 }

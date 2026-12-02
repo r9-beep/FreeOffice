@@ -48,6 +48,7 @@ for spec in $APPS; do
 <key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>$BUILD</string><key>CFBundleShortVersionString</key><string>$VERSION</string>
 $urltypes
 $doctypes
+<key>NSAppleEventsUsageDescription</key><string>FreeOffice shows and controls the music playing in Music or Spotify, right from the sidebar.</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string><key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PL

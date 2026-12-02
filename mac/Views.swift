@@ -40,6 +40,9 @@ struct RootView: View {
         .preferredColorScheme(storage.theme.scheme)
         .font(.fo(size: 13))
         .frame(minWidth: 1100, minHeight: 680)
+        .overlay { if m.paletteOpen { PaletteView(index: m.index) } }
+        .sheet(isPresented: $m.versionsOpen) { if let t = m.versionsTarget { VersionsSheet(app: t.0, doc: t.1) } }
+        .sheet(isPresented: $m.shortcutsOpen) { ShortcutsSheet() }
     }
 }
 
@@ -139,7 +142,7 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(storage.theme == .plain ? Color(white: 0.975) : (storage.theme == .plainDark ? Color(white: 0.12) : Color.clear))
-        .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { UpdateCard(); ThemePicker().padding(.horizontal, 10).padding(.bottom, 10) } }
+        .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { UpdateCard(); PlayerCard(p: m.player); ThemePicker().padding(.horizontal, 10).padding(.bottom, 10) } }
         .onAppear { if let s = m.single { expanded = [s.key] } }
         .onChange(of: m.selected) { _, _ in if let a = m.current?.app { expanded.insert(a.key) } }
     }
