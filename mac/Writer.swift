@@ -18,13 +18,27 @@ final class WriterDoc: ObservableObject {
     @Published var outline: [OutlineItem] = []
     @Published var zoom = 1.0
     @Published var margin = 1                       // 0 narrow · 1 normal · 2 wide
+    @Published var comments: [WComment] = []        // review: comments, tracked changes, footnotes, page setup (see WriterReview.swift)
+    @Published var notes: [Int: String] = [:]
+    @Published var track = false
+    @Published var page = WPage()
+    @Published var panelOpen = false
+    @Published var panelTab = 0                     // 0 comments · 1 changes · 2 footnotes
+    @Published var marksVersion = 0
+    @Published var draftRange: NSRange?             // a comment being written
+    var revInfo: [Int: WRevision] = [:]
+    var nextMark = 1
+    var pendingInsert: NSRange?
+    var applyingRevision = false
+    var initialMarks: [[String: Any]] = []
+    var markWork: DispatchWorkItem?
     let id: String, url: URL
     var initial = NSAttributedString()
     var storage: NSTextStorage?
     weak var tv: NSTextView?
     weak var scroll: NSScrollView?
     let colorTarget = ColorTarget()
-    private var ready = false, dirty = false
+    var ready = false, dirty = false
     private var work: DispatchWorkItem?, outlineWork: DispatchWorkItem?
     static let base = NSFont(name: "Helvetica Neue", size: 16) ?? .systemFont(ofSize: 16)
 
@@ -43,6 +57,7 @@ final class WriterDoc: ObservableObject {
                 initial = Self.normalise(a)
             }
         }
+        if let d = try? Data(contentsOf: url), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { loadReview(o) }
         ready = true
     }
 
@@ -69,7 +84,7 @@ final class WriterDoc: ObservableObject {
 
     // MARK: saving
     func changed() {
-        dirty = true; scheduleSave(); updateStats()
+        dirty = true; scheduleSave(); updateStats(); afterEdit()
         outlineWork?.cancel(); let w = DispatchWorkItem { [weak self] in self?.computeOutline() }; outlineWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
     }
@@ -81,6 +96,7 @@ final class WriterDoc: ObservableObject {
         var o: [String: Any] = ["title": title, "html": html(), "modified": Date().timeIntervalSince1970 * 1000]
         if ts.containsAttachments, let d = ts.rtfd(from: full, documentAttributes: [:]) { o["rtfd"] = d.base64EncodedString() }
         else { o["rtf"] = (ts.rtf(from: full, documentAttributes: [:]) ?? Data()).base64EncodedString() }
+        o.merge(reviewJSON()) { $1 }
         if let d = try? JSONSerialization.data(withJSONObject: o) { try? d.write(to: url, options: .atomic); savedAt = Date(); dirty = false }
     }
 
@@ -199,6 +215,7 @@ struct WriterText: NSViewRepresentable {
         tv.typingAttributes = [.font: WriterDoc.base, .foregroundColor: NSColor.black]
         tv.textStorage?.setAttributedString(doc.initial)
         tv.delegate = context.coordinator
+        doc.tv = tv; doc.storage = tv.textStorage; doc.applyMarks()
         doc.tv = tv; doc.storage = tv.textStorage; doc.scroll = sv; doc.updateStats(); doc.computeOutline()
         DispatchQueue.main.async { tv.window?.makeFirstResponder(tv); context.coordinator.hover = DocHoverWatcher(tv) }
         return sv
@@ -210,11 +227,13 @@ struct WriterText: NSViewRepresentable {
         init(_ d: WriterDoc) { doc = d }
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             if let u = link as? URL, u.scheme == "freeoffice" { DocLinks.open(url: u); return true }
+            if let u = link as? URL, u.scheme == "fotoc" { doc.jumpToHeading(u); return true }
             return false
         }
         func textDidChange(_ n: Notification) { doc.changed() }
-        func textViewDidChangeSelection(_ n: Notification) { doc.refreshFontName(); doc.updateSelectionStats() }
+        func textViewDidChangeSelection(_ n: Notification) { doc.refreshFontName(); doc.updateSelectionStats(); doc.fixTypingAfterMarker() }
         func textView(_ textView: NSTextView, shouldChangeTextIn r: NSRange, replacementString s: String?) -> Bool {
+            if doc.trackEdit(textView, r, s) { return false }
             if s == " ", r.length == 0, doc.markdownShortcut(at: r.location) { return false }
             if s == "@", r.length == 0 {
                 let ns = textView.string as NSString
@@ -236,6 +255,7 @@ struct WriterView: View {
     @StateObject private var doc: WriterDoc
     @State private var outlineOpen = false
     @State private var showMedia = false
+    @State private var showPage = false
     let tab: Tab
     init(id: String, dir: URL, tab: Tab) { _doc = StateObject(wrappedValue: WriterDoc(id: id, dir: dir)); self.tab = tab }
 
@@ -303,12 +323,26 @@ struct WriterView: View {
                             Button("Link…") { doc.insertLink() }; Button("Image…") { doc.insertImage() }; Button("Photos, icons & backgrounds…") { showMedia = true }
                             Menu("Table") { ForEach([(2, 2), (3, 3), (4, 3), (5, 4)], id: \.0) { r, c in Button("\(r) × \(c)") { doc.insertTable(rows: r, cols: c) } } }
                             Button("Divider line") { doc.insertDivider() }; Button("Today's date") { doc.insertDate() }; Button("Symbols…") { doc.showSymbols() }
+                            Divider()
+                            Button("Footnote") { doc.insertFootnote() }; Button("Table of contents") { doc.insertTOC() }; Button("Page break") { doc.insertPageBreak() }
                         } label: { Label("Insert", systemImage: "plus.square") }.menuStyle(.borderlessButton).fixedSize()
+                        Menu {
+                            Button("New comment") { doc.startComment() }.keyboardShortcut("m", modifiers: [.command, .option])
+                            Divider()
+                            Toggle("Track changes", isOn: $doc.track).keyboardShortcut("t", modifiers: [.command, .shift])
+                            Button("Accept change") { doc.resolveSelection(accept: true) }; Button("Reject change") { doc.resolveSelection(accept: false) }
+                            Button("Next change") { doc.jumpToChange(forward: true) }; Button("Previous change") { doc.jumpToChange(forward: false) }
+                            Button("Accept all changes") { doc.resolveAll(accept: true) }; Button("Reject all changes") { doc.resolveAll(accept: false) }
+                            Divider()
+                            Button(doc.panelOpen ? "Hide review panel" : "Show review panel") { doc.panelOpen.toggle() }
+                            Button("Update table of contents") { doc.insertTOC() }
+                        } label: { Label("Review", systemImage: doc.track ? "pencil.line" : "text.bubble") }.menuStyle(.borderlessButton).fixedSize()
                         Button { doc.showFind() } label: { Image(systemName: "magnifyingglass") }.help("Find & replace (⌘F)")
                         Menu {
                             Button(outlineOpen ? "Hide outline" : "Show outline") { outlineOpen.toggle() }
                             Menu("Zoom") { ForEach([0.75, 1.0, 1.25, 1.5], id: \.self) { z in Button("\(Int(z * 100))%") { doc.setZoom(z) } } }
                             Menu("Margins") { Button("Narrow") { doc.setMargin(0) }; Button("Normal") { doc.setMargin(1) }; Button("Wide") { doc.setMargin(2) } }
+                            Button("Page setup…") { showPage = true }
                             Button("Ruler") { doc.toggleRuler() }
                         } label: { Label("View", systemImage: "rectangle.expand.vertical") }.menuStyle(.borderlessButton).fixedSize()
                     }
@@ -355,12 +389,13 @@ struct WriterView: View {
                 VStack(spacing: 12) {
                     ribbon
                     WriterText(doc: doc)
-                        .frame(maxWidth: 816)
+                        .frame(maxWidth: doc.page.screenWidth)
                         .clipShape(.rect(cornerRadius: 6))
                         .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
+                if doc.panelOpen { ReviewPanel(doc: doc).padding(.top, 12) }
             }
             .padding(.horizontal, 14).padding(.bottom, 18)
         }
@@ -401,6 +436,8 @@ struct WriterView: View {
             }
         }
         .onDisappear { doc.flush() }
+        .onChange(of: doc.track) { _, _ in doc.pageChanged() }
+        .sheet(isPresented: $showPage) { PageSetupSheet(doc: doc) }
         .sheet(isPresented: $showMedia) { MediaPanel(onPick: { doc.insertMedia($0) }, aspect: CGSize(width: 1600, height: 900)) }
     }
 }

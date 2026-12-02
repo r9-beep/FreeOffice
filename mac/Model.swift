@@ -80,11 +80,11 @@ final class Model: ObservableObject {
 
         let queued = Model.pendingURLs; Model.pendingURLs = []
         DispatchQueue.main.async { for u in queued { DocLinks.open(url: u) } }
-        // Launch hooks (handy for scripting/testing): FO_TEMPLATE=<id>, FO_OPEN=<app key>, FO_TAB=cloud|learn
+        // Launch hooks (handy for scripting/testing): FO_TEMPLATE=<id>, FO_OPEN=<app key> (+ FO_DOC=<id>), FO_TAB=cloud|learn
         let env = ProcessInfo.processInfo.environment
         DispatchQueue.main.async { [self] in
             if let tid = env["FO_TEMPLATE"], let t = allTemplates.first(where: { $0.id == tid }) { create(from: t) }
-            else if let k = env["FO_OPEN"], let a = appFor(k) { open(a) }
+            else if let k = env["FO_OPEN"], let a = appFor(k) { open(a, doc: env["FO_DOC"]) }
             else if env["FO_TAB"] == "cloud" { openCloud() }
             else if env["FO_TAB"] == "learn" { openLearn(nil) }
             else if env["FO_TAB"] == "updates" { openUpdates() }

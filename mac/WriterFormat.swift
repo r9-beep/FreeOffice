@@ -399,13 +399,6 @@ extension WriterDoc {
         pv.layoutManager?.ensureLayout(for: pv.textContainer!); pv.sizeToFit()
         return pv
     }
-    func printDocument() { NSPrintOperation(view: printingView(), printInfo: NSPrintInfo.shared).run() }
-    func exportPDF() { if let u = savePanel(title + ".pdf") { writePDF(to: u) } }
-    func writePDF(to u: URL) {
-        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
-        info.jobDisposition = .save; info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = u
-        let op = NSPrintOperation(view: printingView(), printInfo: info); op.showsPrintPanel = false; op.showsProgressPanel = false; _ = op.run()
-    }
     func fullRange() -> NSRange { NSRange(location: 0, length: storage?.length ?? 0) }
     func exportData(_ type: NSAttributedString.DocumentType) -> Data? {
         guard let ts = storage else { return nil }
@@ -414,14 +407,22 @@ extension WriterDoc {
     func export(_ kind: String) {
         let ext: String, data: Data?
         switch kind {
-        case "docx": ext = "docx"; data = exportData(.officeOpenXML)
+        case "docx":
+            guard let u = savePanel(title + ".docx") else { return }
+            do { try WDocx.write(self, to: u) } catch { NSAlert(error: error).runModal() }
+            return
         case "rtf": ext = "rtf"; data = exportData(.rtf)
         case "html": ext = "html"; data = exportData(.html)
-        case "md": ext = "md"; data = markdown().data(using: .utf8)
-        default: ext = "txt"; data = (storage?.string ?? "").data(using: .utf8)
+        case "md": ext = "md"; data = (markdown() + notesTail(markdown: true)).data(using: .utf8)
+        default: ext = "txt"; data = ((storage?.string ?? "") + notesTail(markdown: false)).data(using: .utf8)
         }
         guard let d = data, let u = savePanel(title + "." + ext) else { return }
         try? d.write(to: u)
+    }
+    /// Footnotes at the end, for formats that have no footnotes of their own.
+    func notesTail(markdown: Bool) -> String {
+        let n = orderedNotes().filter { !$0.text.isEmpty }; guard !n.isEmpty else { return "" }
+        return "\n\n" + (markdown ? "---\n" : "Notes\n") + n.map { markdown ? "[\($0.n)] \($0.text)" : "\($0.n). \($0.text)" }.joined(separator: "\n") + "\n"
     }
     func markdown() -> String {
         guard let ts = storage, ts.length > 0 else { return "" }
@@ -452,6 +453,7 @@ extension WriterDoc {
     func replaceAll(with a: NSAttributedString) {
         guard let tv = tv, let ts = tv.textStorage else { return }
         let full = NSRange(location: 0, length: ts.length)
+        applyingRevision = true; defer { applyingRevision = false }            // a whole-document replace isn't a tracked edit
         guard tv.shouldChangeText(in: full, replacementString: a.string) else { return }
         ts.beginEditing(); ts.setAttributedString(a); ts.endEditing(); tv.didChangeText()
         tv.setSelectedRange(NSRange(location: 0, length: 0))
@@ -464,6 +466,7 @@ extension WriterDoc {
     }
     func importFile(_ u: URL) {
         let ext = u.pathExtension.lowercased()
+        if ext == "docx", (try? importDocx(u)) != nil { return }          // our reader keeps comments, changes and footnotes; Apple's is the fallback
         var result: NSAttributedString?
         if ext == "md" || ext == "markdown" { if let s = try? String(contentsOf: u, encoding: .utf8) { result = markdownAttributed(s) } }
         else if ext == "txt" { if let s = try? String(contentsOf: u, encoding: .utf8) { result = NSAttributedString(string: s, attributes: [.font: Self.base, .foregroundColor: NSColor.black]) } }
