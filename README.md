@@ -7,7 +7,7 @@ A personal office suite for macOS, written in Swift and SwiftUI with Liquid Glas
 | | App | What it's for |
 |---|---|---|
 | **Fw** | Writer | Documents: styles, lists, comments, tracked changes, footnotes, contents, page setup, images, DOCX/PDF/HTML export |
-| **Fs** | Sheets | Spreadsheets: 100+ functions, multiple sheets, charts, XLSX import/export |
+| **Fs** | Sheets | Spreadsheets: 100+ functions, multiple sheets, pivot tables, conditional formatting, charts, XLSX import/export |
 | **Fl** | Slides | Presentations: themes, a presenter view, PDF/PNG/HTML/PPTX export |
 | **Fp** | Poster | Posters, flyers and social cards on a free canvas |
 | **Fd** | Data | Databases: typed fields, grid/board/card views, linked tables, a SQL engine, Excel/CSV/JSON import |
@@ -33,6 +33,7 @@ The launcher (**Fo**) gathers every app in one window with tabs, templates, a Le
 - **Designer.** In Slides, Design Ideas read each slide (list, timeline, key number, quote, comparison, photos) and lay it out with our own design models in your theme, with Vision-based photo cropping, matching icons, and — on Macs with Apple Intelligence — on-device understanding and “tighten wording”.
 - **Motion.** Slide transitions including Morph, click-by-click builds, a presenter view (notes, next build, timers, jump to slide, laser pointer, slide grid) and rehearsed timings — and they carry into PowerPoint and web exports.
 - **Pro documents.** Writer has comments, tracked changes, footnotes, a table of contents, page setup with headers, footers and page numbers, and a Word reader and writer that keep all of it.
+- **Power tools.** Sheets has pivot tables, conditional formatting (rules, colour scales, data bars) and nine chart types; Slides has real tables and charts that carry into PowerPoint.
 - **Pro canvas** in Slides and Poster: multi-select, smart guides, groups, layers, rotation, transparency, shadows, gradients, a shape library and image cropping.
 - **Media panel.** Free stock photos from Openverse (public-domain and CC0 by default, with credit lines added automatically for CC BY), every SF Symbol icon, generated backgrounds, and your own image library — in Poster, Slides, Writer and Diagrams.
 - **Themes.** Colourful, Dark, Plain white and Plain dark.

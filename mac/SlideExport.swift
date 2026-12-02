@@ -45,7 +45,7 @@ extension SlidesModel {
             if !deck.footer.isEmpty { chrome += "<div style=\"position:absolute;left:44px;bottom:14px;font:14px 'Helvetica Neue',sans-serif;color:\(th.muted)\">\(esc(deck.footer))</div>" }
             if deck.numbers { chrome += "<div style=\"position:absolute;right:44px;bottom:14px;font:14px 'Helvetica Neue',sans-serif;color:\(th.muted)\">\(i + 1)</div>" }
             let page = PosterModel.pageHTML(s.els, bg: bg, w: slideW, h: slideH, resolveColor: { slideHex($0, th) }, resolveFont: { slideFont($0, th) },
-                                            attrs: { "data-e=\"\($0.id)\" data-m=\"\(keys[i][$0.id] ?? 0)\"" })
+                                            attrs: { "data-e=\"\($0.id)\" data-m=\"\(keys[i][$0.id] ?? 0)\"" }, imageFor: { ElementImages.dataURL($0, theme: th) })
             let t = s.transition.isEmpty ? deck.transition : s.transition
             return "<section class=\"slide\" data-t=\"\(t)\"><div class=\"inner\">\(page)\(chrome)</div></section>"
         }.joined(separator: "\n")
@@ -152,7 +152,7 @@ enum PPTX {
                 let fx = el.shadow ? "<a:effectLst><a:outerShdw blurRad=\"177800\" dist=\"76200\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"35000\"/></a:srgbClr></a:outerShdw></a:effectLst>" : ""
                 func line(_ c: String, _ wpx: Double) -> String { c.isEmpty || wpx <= 0 ? "<a:ln><a:noFill/></a:ln>" : "<a:ln w=\"\(e(wpx))\"><a:solidFill>\(clr(c))</a:solidFill></a:ln>" }
                 let id = nid; nid += 1; spids[el.id] = id
-                if el.type != "image" && el.type != "line" { textual.insert(el.id) }
+                if !["image", "line", "chart", "table"].contains(el.type) { textual.insert(el.id) }
                 switch el.type {
                 case "text":
                     let anchor = el.valign == "middle" ? "ctr" : el.valign == "bottom" ? "b" : "t", algn = el.align == "center" ? "ctr" : el.align == "right" ? "r" : "l"
@@ -171,6 +171,28 @@ enum PPTX {
                 case "line":
                     let lineColor = el.stroke.isEmpty ? "fg" : el.stroke
                     shapes += "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"\(id)\" name=\"\(nm(el, "Line \(id)"))\"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x=\"\(x)\" y=\"\(y)\"/><a:ext cx=\"\(w)\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>\(line(lineColor, max(el.sw, 1)))</p:spPr></p:cxnSp>"
+                case "table":
+                    let rows = TableKit.rows(el.text); guard !rows.isEmpty else { continue }
+                    let cols = rows[0].count, colW = w / max(cols, 1), rowH = h / rows.count, numeric = TableKit.numericCols(rows)
+                    let head = hex6(slideHex(el.fill.isEmpty ? "accent" : el.fill, th)), body = hex6(slideHex(el.color, th)), line = hex6(slideHex("muted", th))
+                    let headWhite = TableKit.luminance(Color(hex: "#" + head)) <= 0.6
+                    var trs = ""
+                    for (r, row) in rows.enumerated() {
+                        trs += "<a:tr h=\"\(rowH)\">"
+                        for (c, cell) in row.enumerated() {
+                            let isHead = r == 0, color = isHead ? (headWhite ? "FFFFFF" : "000000") : body
+                            let fillX = isHead ? "<a:solidFill><a:srgbClr val=\"\(head)\"/></a:solidFill>" : (el.bullets && r % 2 == 0 ? "<a:solidFill><a:srgbClr val=\"\(line)\"><a:alpha val=\"14000\"/></a:srgbClr></a:solidFill>" : "<a:noFill/>")
+                            trs += "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn=\"\(numeric.contains(c) ? "r" : "l")\"/>" + (cell.isEmpty ? "<a:endParaRPr lang=\"en-GB\" sz=\"\(Int(el.size * 100))\"/>" : "<a:r><a:rPr lang=\"en-GB\" sz=\"\(Int(el.size * 100))\" b=\"\(isHead && el.bold ? 1 : 0)\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"\(color)\"/></a:solidFill><a:latin typeface=\"\(esc(slideFont(el.font.isEmpty ? "@body" : el.font, th)))\"/></a:rPr><a:t>\(esc(cell))</a:t></a:r>") + "</a:p></a:txBody><a:tcPr marL=\"114300\" marR=\"114300\" anchor=\"ctr\"><a:lnB w=\"6350\"><a:solidFill><a:srgbClr val=\"\(line)\"/></a:solidFill></a:lnB>\(fillX)</a:tcPr></a:tc>"
+                        }
+                        trs += "</a:tr>"
+                    }
+                    shapes += "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"\(id)\" name=\"\(nm(el, "Table \(id)"))\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"\(x)\" y=\"\(y)\"/><a:ext cx=\"\(w)\" cy=\"\(h)\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"1\" bandRow=\"1\"/><a:tblGrid>" + String(repeating: "<a:gridCol w=\"\(colW)\"/>", count: cols) + "</a:tblGrid>\(trs)</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+                case "chart":
+                    guard let data = ElementImages.png(el, theme: th) else { continue }
+                    mediaExts.insert("png")
+                    let name = "chart\(n + 1)-\(id).png"; try data.write(to: root.appendingPathComponent("ppt/media/\(name)"))
+                    let r = "rId\(rid)"; rid += 1; slideRels.append((r, "image", "../media/\(name)"))
+                    shapes += "<p:pic><p:nvPicPr><p:cNvPr id=\"\(id)\" name=\"\(nm(el, "Chart \(id)"))\" descr=\"Chart\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"\(r)\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>\(xfrm)<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
                 default:
                     guard let comma = el.src.firstIndex(of: ","), let data = Data(base64Encoded: String(el.src[el.src.index(after: comma)...])) else { continue }
                     let ext = el.src.hasPrefix("data:image/png") ? "png" : "jpeg"; mediaExts.insert(ext)

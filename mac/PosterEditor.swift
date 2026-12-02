@@ -82,7 +82,7 @@ final class PosterModel: ObservableObject, CanvasHost {
     }
 
     /// One page as absolutely-positioned HTML (used by Poster and Slides exports).
-    static func pageHTML(_ els: [PEl], bg: String, w: Double, h: Double, resolveColor: (String) -> String, resolveFont: (String) -> String, attrs: ((PEl) -> String)? = nil) -> String {
+    static func pageHTML(_ els: [PEl], bg: String, w: Double, h: Double, resolveColor: (String) -> String, resolveFont: (String) -> String, attrs: ((PEl) -> String)? = nil, imageFor: ((PEl) -> String?)? = nil) -> String {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
         func paint(_ e: PEl) -> String { e.fill2.isEmpty ? (e.fill.isEmpty ? "transparent" : resolveColor(e.fill)) : "linear-gradient(\(Int(e.gang))deg,\(resolveColor(e.fill)),\(resolveColor(e.fill2)))" }
         func elementHTML(_ e: PEl) -> String {
@@ -100,6 +100,13 @@ final class PosterModel: ObservableObject, CanvasHost {
             case "shape":
                 let poly = CanvasShapes.points(e.kind).map { "\(Int($0.x * 100))% \(Int($0.y * 100))%" }.joined(separator: ",")
                 return "<div style=\"\(css)\"><div style=\"width:100%;height:100%;background:\(paint(e));clip-path:polygon(\(poly))\"></div></div>"
+            case "table":
+                let rows = TableKit.rows(e.text), numeric = TableKit.numericCols(TableKit.rows(e.text)), head = resolveColor(e.fill.isEmpty ? "accent" : e.fill), fg = resolveColor(e.color)
+                let body = rows.enumerated().map { r, row in "<tr style=\"\(r == 0 ? "background:\(head);color:#fff;\(e.bold ? "font-weight:700;" : "")" : (e.bullets && r % 2 == 0 ? "background:rgba(128,128,128,.14);" : ""))\">" + row.enumerated().map { c, cell in "<td style=\"padding:6px 12px;text-align:\(numeric.contains(c) ? "right" : "left");border-bottom:1px solid rgba(128,128,128,.3)\">\(esc(cell))</td>" }.joined() + "</tr>" }.joined()
+                return "<div style=\"\(css)overflow:hidden;border-radius:8px;font:\(e.size)px '\(resolveFont(e.font.isEmpty ? "@body" : e.font))',Helvetica,sans-serif;color:\(fg)\"><table style=\"width:100%;height:100%;border-collapse:collapse\">\(body)</table></div>"
+            case "chart":
+                if let u = imageFor?(e) { return "<img src=\"\(u)\" style=\"\(css)\">" }
+                return "<div style=\"\(css)\"></div>"
             case "line": return "<div style=\"\(css)height:0;border-top:\(e.sw)px solid \(resolveColor(e.stroke))\"></div>"
             default: return "<img src=\"\(e.src)\" style=\"\(css)object-fit:\(e.fit ? "contain" : "cover");object-position:\(Int(e.fx * 100))% \(Int(e.fy * 100))%;border-radius:\(e.rad)px\">"
             }

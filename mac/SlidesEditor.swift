@@ -100,6 +100,10 @@ struct SlidesEditorView: View {
                         Divider()
                         ForEach(CanvasShapes.all, id: \.kind) { s in Button(s.name) { m.addShape(s.kind) } }
                     } label: { Label("Shape", systemImage: "square.on.circle") }.menuStyle(.borderlessButton).fixedSize()
+                    Button { m.addTable() } label: { Label("Table", systemImage: "tablecells") }
+                    Menu {
+                        ForEach(ChartKit.types, id: \.id) { t in Button { m.addChartElement(t.id) } label: { Label(t.name, systemImage: t.symbol) } }
+                    } label: { Label("Chart", systemImage: "chart.bar.xaxis") }.menuStyle(.borderlessButton).fixedSize()
                     Button { m.addImage() } label: { Label("Image", systemImage: "photo") }
                     Button { showMedia = true } label: { Label("Media", systemImage: "photo.on.rectangle.angled") }.help("Free photos, icons and backgrounds")
                 }

@@ -33,6 +33,7 @@ enum XLSX {
         var fills: [String] = ["<fill><patternFill patternType=\"none\"/></fill>", "<fill><patternFill patternType=\"gray125\"/></fill>"]
         var xfs: [String] = ["<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"]
         var xfIndex: [String: Int] = [:]
+        var dxfs: [String] = []
         func xf(for s: CellStyle) -> Int {
             if s.isDefault { return 0 }
             let key = "\(s.b)|\(s.i)|\(s.color)|\(s.fill)|\(s.align)|\(s.nf)"
@@ -83,7 +84,7 @@ enum XLSX {
             }
             xml += "<sheetData>"
             for r in rows.keys.sorted() { xml += "<row r=\"\(r + 1)\">" + rows[r]!.sorted { $0.0 < $1.0 }.map(\.1).joined() + "</row>" }
-            xml += "</sheetData></worksheet>"
+            xml += "</sheetData>" + CF.xlsx(s.rules, dxfs: &dxfs) + "</worksheet>"
             try xml.write(to: root.appendingPathComponent("xl/worksheets/sheet\(n + 1).xml"), atomically: true, encoding: .utf8)
         }
 
@@ -101,7 +102,7 @@ enum XLSX {
             + sheets.indices.map { "<Relationship Id=\"rId\($0 + 1)\" Type=\"\(ns)/relationships/worksheet\" Target=\"worksheets/sheet\($0 + 1).xml\"/>" }.joined()
             + "<Relationship Id=\"rId\(sheets.count + 1)\" Type=\"\(ns)/relationships/styles\" Target=\"styles.xml\"/></Relationships>")
             .write(to: root.appendingPathComponent("xl/_rels/workbook.xml.rels"), atomically: true, encoding: .utf8)
-        try ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"&quot;$&quot;#,##0.00\"/></numFmts><fonts count=\"\(fonts.count)\">\(fonts.joined())</fonts><fills count=\"\(fills.count)\">\(fills.joined())</fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"\(xfs.count)\">\(xfs.joined())</cellXfs></styleSheet>")
+        try ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"&quot;$&quot;#,##0.00\"/></numFmts><fonts count=\"\(fonts.count)\">\(fonts.joined())</fonts><fills count=\"\(fills.count)\">\(fills.joined())</fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"\(xfs.count)\">\(xfs.joined())</cellXfs>\(dxfs.isEmpty ? "" : "<dxfs count=\"\(dxfs.count)\">\(dxfs.joined())</dxfs>")</styleSheet>")
             .write(to: root.appendingPathComponent("xl/styles.xml"), atomically: true, encoding: .utf8)
 
         try? fm.removeItem(at: url)

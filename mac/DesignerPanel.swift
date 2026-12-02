@@ -12,6 +12,7 @@ import AppKit
     @Published var thinking = false
     @Published var aiRead = false
     @Published var tightening = false
+    @Published var hasData = false
     @Published var message: String?
     let images = ImageCache()
     private var key = ""
@@ -29,8 +30,9 @@ import AppKit
         key = k
         let r = SlideReader.read(m.slides[m.cur].els)
         read = r; aiRead = false
-        ideas = DesignModels.ideas(for: r, theme: m.theme)
-        guard DesignAI.available, !r.isEmpty else { return }
+        hasData = m.slides[m.cur].els.contains { $0.type == "chart" || $0.type == "table" }
+        ideas = hasData ? [] : DesignModels.ideas(for: r, theme: m.theme)       // a slide with a table or chart is already designed
+        guard DesignAI.available, !r.isEmpty, !hasData else { return }
         thinking = true
         Task { @MainActor in
             let ai = await DesignAI.classify(r)
@@ -99,6 +101,7 @@ struct DesignerPanel: View {
                 Button { d.tighten(m) } label: { Label(d.tightening ? "Tightening…" : "Tighten wording", systemImage: "text.badge.minus").frame(maxWidth: .infinity) }
                     .buttonStyle(.glass).disabled(d.tightening).help("Apple Intelligence shortens long bullets, keeping their meaning")
             }
+            if d.hasData { Text("This slide has a table or chart, so Designer leaves its layout alone.").font(.fo(.caption)).foregroundStyle(.secondary) }
             if let msg = d.message { Text(msg).font(.fo(.caption)).foregroundStyle(.secondary) }
             ScrollView {
                 LazyVStack(spacing: 12) {

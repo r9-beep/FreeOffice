@@ -25,7 +25,10 @@ struct CellStyle: Equatable {
     }
 }
 
-struct ChartSpec: Equatable, Identifiable { var id: Int; var type: String; var range: String; var title: String }   // bar | line | area | pie
+struct ChartSpec: Equatable, Identifiable {
+    var id: Int; var type: String; var range: String; var title: String          // bar · hbar · stack · line · area · stackarea · pie · donut · scatter
+    var legend = true, labels = false, palette = "default"
+}
 
 struct SheetData: Equatable {
     var name: String
@@ -33,6 +36,8 @@ struct SheetData: Equatable {
     var styles: [String: CellStyle] = [:]
     var colW: [Int: Double] = [:]
     var charts: [ChartSpec] = []
+    var rules: [CFRule] = []             // conditional formatting
+    var pivot: PivotSpec?                // set when this sheet is a pivot table
 }
 struct BookState: Equatable { var sheets: [SheetData]; var active: Int }
 struct SelRect: Equatable {
@@ -53,6 +58,7 @@ final class SheetModel: ObservableObject {
     @Published var sheets: [SheetData] { didSet { recalc(); if ready { history.record(BookState(sheets: oldValue, active: active)); saver.touch() } } }
     @Published var active = 0 { didSet { recalc() } }
     @Published var values: [String: CV] = [:]
+    @Published var cf: [String: CFResult] = [:]      // conditional formatting for the active sheet
     @Published var anchorC = 0
     @Published var anchorR = 0
     @Published var curC = 0
@@ -94,16 +100,25 @@ final class SheetModel: ObservableObject {
         for (k, v) in (o["styles"] as? [String: Any]) ?? [:] { if let d = v as? [String: Any] { let st = CellStyle(json: d); if !st.isDefault { s.styles[k] = st } } }
         for (k, v) in (o["colW"] as? [String: Any]) ?? [:] { if let c = Int(k), let w = (v as? NSNumber)?.doubleValue { s.colW[c] = w } }
         for c in (o["charts"] as? [[String: Any]]) ?? [] {
-            if let id = (c["id"] as? NSNumber)?.intValue { s.charts.append(ChartSpec(id: id, type: (c["type"] as? String) ?? "bar", range: (c["range"] as? String) ?? "A1:B2", title: (c["title"] as? String) ?? "")) }
+            if let id = (c["id"] as? NSNumber)?.intValue {
+                var cs = ChartSpec(id: id, type: (c["type"] as? String) ?? "bar", range: (c["range"] as? String) ?? "A1:B2", title: (c["title"] as? String) ?? "")
+                cs.legend = (c["legend"] as? Bool) ?? true; cs.labels = (c["labels"] as? Bool) ?? false; cs.palette = (c["palette"] as? String) ?? "default"
+                s.charts.append(cs)
+            }
         }
+        s.rules = ((o["rules"] as? [[String: Any]]) ?? []).compactMap(CFRule.init(json:))
+        if let p = o["pivot"] as? [String: Any] { s.pivot = PivotSpec(json: p) }
         return s
     }
     func encode() -> Data? {
         let arr: [[String: Any]] = sheets.map { s in
-            ["name": s.name, "cells": s.cells,
+            var o: [String: Any] = ["name": s.name, "cells": s.cells,
              "styles": Dictionary(uniqueKeysWithValues: s.styles.map { ($0.key, $0.value.json) }),
              "colW": Dictionary(uniqueKeysWithValues: s.colW.map { (String($0.key), $0.value) }),
-             "charts": s.charts.map { ["id": $0.id, "type": $0.type, "range": $0.range, "title": $0.title] }]
+             "charts": s.charts.map { ["id": $0.id, "type": $0.type, "range": $0.range, "title": $0.title, "legend": $0.legend, "labels": $0.labels, "palette": $0.palette] as [String: Any] },
+             "rules": s.rules.map(\.json)]
+            if let p = s.pivot { o["pivot"] = p.json }
+            return o
         }
         let first = sheets[0]
         let o: [String: Any] = ["title": title, "sheets": arr, "active": active, "modified": nowMillis(),
@@ -118,6 +133,7 @@ final class SheetModel: ObservableObject {
         if active >= sheets.count { active = sheets.count - 1 }
         engine = SheetEngine(sheets: Dictionary(sheets.map { ($0.name, $0.cells) }, uniquingKeysWith: { a, _ in a }), current: sheets[active].name)
         values = engine.all()
+        cf = CF.evaluate(sheets[active].rules, values)
     }
     func mutate(_ f: (inout SheetData) -> Void) { var s = sheets[active]; f(&s); if s != sheets[active] { sheets[active] = s } }
 
@@ -383,7 +399,8 @@ final class SheetModel: ObservableObject {
         let hasHeader = r1 > r0 && (c0 + (multiCol ? 1 : 0)...c1).allSatisfy { isText(v($0, r0)) || v($0, r0).isEmpty } && (c0 + (multiCol ? 1 : 0)...c1).contains { v($0, r0 + 1).isNumber }
         let first = hasHeader ? r0 + 1 : r0
         let hasCats = multiCol && (first...r1).filter({ isText(v(c0, $0)) }).count * 2 >= (r1 - first + 1)
-        let dataCols = Array((hasCats ? c0 + 1 : c0)...c1)
+        let allCols = Array((hasCats ? c0 + 1 : c0)...c1)
+        let dataCols = allCols.filter { c in (first...r1).contains { v(c, $0).isNumber } }.isEmpty ? allCols : allCols.filter { c in (first...r1).contains { v(c, $0).isNumber } }   // text columns aren't series
         let cats = (first...r1).map { hasCats ? v(c0, $0).text : String($0 - first + 1) }
         let series = dataCols.map { c -> (name: String, vals: [Double]) in
             (hasHeader ? v(c, r0).text : colName(c), (first...r1).map { if case .num(let d) = v(c, $0) { return d }; return 0 })

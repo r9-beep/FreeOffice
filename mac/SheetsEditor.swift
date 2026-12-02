@@ -11,10 +11,13 @@ private let fillPalette: [(String, String)] = [("Yellow", "#fff3b0"), ("Orange",
 private let numberFormats: [(String, String)] = [("General", ""), ("Number  1,234", "n0"), ("Number  1,234.50", "n2"), ("Currency", "cur"), ("Percent", "pct"), ("Date", "date"), ("Scientific", "sci")]
 
 struct SheetsEditorView: View {
-    @StateObject private var m: SheetModel
+    @StateObject var m: SheetModel
     @FocusState private var gridFocus: Bool
     @FocusState private var editFocus: Bool
     @State private var findOpen = false
+    @State var rulesOpen = false
+    @State var pivotOpen = false
+    @State var pivotEditing = false
     @State private var findText = ""
     @State private var replaceText = ""
     @State private var findInfo = ""
@@ -34,6 +37,7 @@ struct SheetsEditorView: View {
         VStack(spacing: 8) {
             ribbon
             formulaBar
+            if m.sheet.pivot != nil { pivotBar }
             grid
             if !m.sheet.charts.isEmpty { chartsPanel }
             sheetTabs
@@ -52,6 +56,9 @@ struct SheetsEditorView: View {
             Button("Rename") { if let i = renaming { m.renameSheet(i, to: renameText) }; renaming = nil }
             Button("Cancel", role: .cancel) { renaming = nil }
         }
+        .sheet(isPresented: $pivotOpen) { PivotPanel(m: m, editing: false) }
+        .sheet(isPresented: $pivotEditing) { PivotPanel(m: m, editing: true) }
+        .onChange(of: m.active) { _, _ in m.refreshPivot() }
         .onChange(of: m.title, initial: true) { _, t in docTab.title = t.isEmpty ? "Untitled spreadsheet" : t }
         .onChange(of: m.status) { _, s in if s != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 5) { m.status = nil } } }
         .onAppear { gridFocus = true; docTab.onUndo = { m.undo() }; docTab.onRedo = { m.redo() }; docTab.onFormat = { c in if c == "bold" { m.toggleBold() } else if c == "italic" { m.toggleItalic() } } }
@@ -101,9 +108,20 @@ struct SheetsEditorView: View {
                             Divider(); Button("Clear formatting") { m.clearFormats() }
                         } label: { Text("Cells") }.menuStyle(.borderlessButton).fixedSize()
                         Menu {
-                            Button("Column chart") { m.addChart(type: "bar") }; Button("Line chart") { m.addChart(type: "line") }
-                            Button("Area chart") { m.addChart(type: "area") }; Button("Pie chart") { m.addChart(type: "pie") }
+                            ForEach(ChartKit.types, id: \.id) { t in Button { m.addChart(type: t.id) } label: { Label(t.name, systemImage: t.symbol) } }
                         } label: { Label("Chart", systemImage: "chart.bar.xaxis") }.menuStyle(.borderlessButton).fixedSize()
+                        Button { pivotOpen = true } label: { Label("Pivot", systemImage: "tablecells.badge.ellipsis") }.help("Summarise data with a pivot table")
+                        Menu {
+                            Menu("Highlight cells") {
+                                ForEach(["gt", "lt", "between", "eq", "text"], id: \.self) { k in Button(CF.info(k).name + "…") { m.addRule(kind: k); rulesOpen = true } }
+                            }
+                            Menu("Top and bottom") { ForEach(["top", "bottom", "above", "below"], id: \.self) { k in Button(CF.info(k).name) { m.addRule(kind: k); rulesOpen = k == "top" || k == "bottom" } } }
+                            Button("Duplicate values") { m.addRule(kind: "dup") }; Button("Blank cells") { m.addRule(kind: "blank") }
+                            Divider()
+                            Button("Two-colour scale") { m.addRule(kind: "scale2") }; Button("Three-colour scale") { m.addRule(kind: "scale3") }; Button("Data bars") { m.addRule(kind: "bar") }
+                            Divider(); Button("Manage rules…") { rulesOpen = true }
+                        } label: { Label("Highlight", systemImage: "paintbrush.pointed") }.menuStyle(.borderlessButton).fixedSize().help("Conditional formatting")
+                            .popover(isPresented: $rulesOpen) { RulesPanel(m: m) }
                         Button { findOpen.toggle() } label: { Image(systemName: "magnifyingglass") }.help("Find & replace (⌘F)")
                             .popover(isPresented: $findOpen) { findPanel }
                     }
@@ -221,7 +239,7 @@ struct SheetsEditorView: View {
     }
 
     @ViewBuilder func cell(_ c: Int, _ r: Int) -> some View {
-        let a = cellAddress(c, r), st = m.style(a), d = m.display(a)
+        let a = cellAddress(c, r), st = m.style(a), d = m.display(a), cfr = m.cf[a]
         let inSel = m.rect.contains(c, r), isCur = c == m.curC && r == m.curR
         let alignment: Alignment = st.align == "center" ? .center : st.align == "right" ? .trailing : st.align == "left" ? .leading : (d.number ? .trailing : .leading)
         ZStack {
@@ -234,14 +252,15 @@ struct SheetsEditorView: View {
             } else {
                 if DocLinks.hasRefs(d.text) { LinkedText(text: d.text).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading) }
                 else {
-                Text(d.text).font(.fo(size: 13, weight: st.b ? .bold : .regular)).italic(st.i)
-                    .foregroundStyle(d.error ? Color.red : (st.color.isEmpty ? Color.black : Color(hex: st.color)))
+                Text(d.text).font(.fo(size: 13, weight: st.b || cfr?.bold == true ? .bold : .regular)).italic(st.i)
+                    .foregroundStyle(d.error ? Color.red : (cfr.map { !$0.color.isEmpty } == true ? Color(hex: cfr!.color) : (st.color.isEmpty ? Color.black : Color(hex: st.color))))
                     .lineLimit(1).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: alignment)
                 }
             }
         }
         .frame(width: m.colWidth(c), height: cellH)
-        .background(st.fill.isEmpty ? Color.white : Color(hex: st.fill))
+        .background(cfr.map { !$0.fill.isEmpty } == true ? Color(hex: cfr!.fill) : (st.fill.isEmpty ? Color.white : Color(hex: st.fill)))
+        .background(alignment: .leading) { if let f = cfr?.bar { Rectangle().fill(Color(hex: cfr!.barColor).opacity(0.45)).frame(width: max(2, (m.colWidth(c) - 4) * f), height: cellH - 8).padding(.leading, 2) } }
         .overlay(inSel && !isCur ? Color.accentColor.opacity(0.14) : Color.clear)
         .overlay(Rectangle().stroke(isCur ? Color.accentColor : Color(white: 0.9), lineWidth: isCur ? 2 : 0.5))
     }
@@ -316,28 +335,18 @@ struct ChartCard: View {
             HStack {
                 TextField("Title", text: Binding(get: { spec.title }, set: { t in update { $0.title = t } })).textFieldStyle(.plain).font(.fo(.headline))
                 Menu {
-                    ForEach([("Column", "bar"), ("Line", "line"), ("Area", "area"), ("Pie", "pie")], id: \.1) { n, t in Button(n) { update { $0.type = t } } }
+                    ForEach(ChartKit.types, id: \.id) { t in Button { update { $0.type = t.id } } label: { Label(t.name, systemImage: spec.type == t.id ? "checkmark" : t.symbol) } }
+                    Divider()
+                    Toggle("Legend", isOn: Binding(get: { spec.legend }, set: { v in update { $0.legend = v } }))
+                    Toggle("Value labels", isOn: Binding(get: { spec.labels }, set: { v in update { $0.labels = v } }))
+                    Menu("Colours") { ForEach(ChartKit.palettes, id: \.id) { p in Button(p.name) { update { $0.palette = p.id } } } }
                 } label: { Image(systemName: "chart.bar") }.menuStyle(.borderlessButton).fixedSize()
                 Button { m.mutate { $0.charts.removeAll { $0.id == spec.id } } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain)
             }
             Text(spec.range).font(.fo(.caption)).foregroundStyle(.secondary)
             if data.series.isEmpty || data.cats.isEmpty { Text("Select cells with numbers and add a chart.").font(.fo(.caption)).foregroundStyle(.secondary); Spacer() }
             else {
-                Chart {
-                    if spec.type == "pie", let s = data.series.first {
-                        ForEach(Array(zip(data.cats, s.vals).enumerated()), id: \.offset) { _, p in
-                            SectorMark(angle: .value("Value", max(p.1, 0)), innerRadius: .ratio(0.45)).foregroundStyle(by: .value("Category", p.0))
-                        }
-                    } else {
-                        ForEach(data.series, id: \.name) { s in
-                            ForEach(Array(zip(data.cats, s.vals).enumerated()), id: \.offset) { _, p in
-                                if spec.type == "line" { LineMark(x: .value("Category", p.0), y: .value(s.name, p.1)).foregroundStyle(by: .value("Series", s.name)); PointMark(x: .value("Category", p.0), y: .value(s.name, p.1)).foregroundStyle(by: .value("Series", s.name)) }
-                                else if spec.type == "area" { AreaMark(x: .value("Category", p.0), y: .value(s.name, p.1)).foregroundStyle(by: .value("Series", s.name)).opacity(0.7) }
-                                else { BarMark(x: .value("Category", p.0), y: .value(s.name, p.1)).foregroundStyle(by: .value("Series", s.name)).position(by: .value("Series", s.name)) }
-                            }
-                        }
-                    }
-                }
+                ChartRender(type: spec.type, data: data, legend: spec.legend, labels: spec.labels, palette: spec.palette)
             }
         }
         .padding(12).frame(width: 380, height: 240).glassEffect(.regular, in: .rect(cornerRadius: 18))

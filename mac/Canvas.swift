@@ -52,6 +52,8 @@ struct PEl: Identifiable, Equatable {
         case "rect", "shape": o.merge(["fill": fill, "stroke": stroke, "sw": sw, "rad": rad]) { $1 }; if type == "shape" { o["kind"] = kind }
         case "ellipse": o.merge(["fill": fill, "stroke": stroke, "sw": sw]) { $1 }
         case "line": o.merge(["stroke": stroke, "sw": sw]) { $1 }
+        case "chart": o.merge(["text": text, "kind": kind, "src": src, "bullets": bullets, "bold": bold, "color": color, "size": size]) { $1 }      // data table · chart type · palette · legend · value labels
+        case "table": o.merge(["text": text, "font": font, "size": size, "bold": bold, "color": color, "fill": fill, "bullets": bullets]) { $1 }       // data table · header fill · bullets = striped rows
         default: o["src"] = src; o["fx"] = fx; o["fy"] = fy; o["fit"] = fit; o["rad"] = rad; if iz != 1 { o["iz"] = iz }
         }
         if rot != 0 { o["rot"] = rot }; if op != 1 { o["op"] = op }; if shadow { o["shadow"] = true }
@@ -65,13 +67,15 @@ struct PEl: Identifiable, Equatable {
         switch type {
         case "text": let t = DocLinks.plain(text).components(separatedBy: "\n").first ?? ""; return t.isEmpty ? "Text" : t
         case "image": return fit ? "Icon" : "Picture"
+        case "chart": return "Chart"
+        case "table": return "Table"
         case "shape": return CanvasShapes.name(kind)
         case "rect": return rad > 0 ? "Rounded rectangle" : "Rectangle"
         case "ellipse": return "Ellipse"
         default: return "Line"
         }
     }
-    var symbol: String { switch type { case "text": return "textformat"; case "image": return "photo"; case "line": return "line.diagonal"; case "ellipse": return "circle"; default: return "square.on.circle" } }
+    var symbol: String { switch type { case "text": return "textformat"; case "image": return "photo"; case "chart": return "chart.bar.xaxis"; case "table": return "tablecells"; case "line": return "line.diagonal"; case "ellipse": return "circle"; default: return "square.on.circle" } }
 }
 
 // MARK: - The shape library (shared by the canvas, HTML export and PowerPoint export)
@@ -192,6 +196,16 @@ extension CanvasHost {
         default: e.w = 400; e.h = 6; e.stroke = defaultStroke; e.sw = 6
         }
         add(e)
+    }
+    func addTable(rows: Int = 4, cols: Int = 3) {
+        var e = PEl(id: nextId(), type: "table", x: 80, y: 120, w: min(page.w - 160, Double(cols) * 170 + 100), h: Double(rows) * 48)
+        e.text = (0..<rows).map { r in (0..<cols).map { c in r == 0 ? (c == 0 ? "Item" : "Q\(c)") : (c == 0 ? "Row \(r)" : String((r * 37 + c * 53) % 90 + 10)) }.joined(separator: "\t") }.joined(separator: "\n")
+        e.size = 18; e.font = defaultFont; e.fill = defaultFill; e.color = defaultTextColor; e.bullets = true; e.bold = true; add(e)
+    }
+    func addChartElement(_ type: String) {
+        var e = PEl(id: nextId(), type: "chart", x: 80, y: 100, w: min(page.w - 160, 640), h: min(page.h - 160, 340))
+        e.text = "Quarter\tNorth\tSouth\nQ1\t42\t31\nQ2\t55\t38\nQ3\t61\t47\nQ4\t70\t52"
+        e.kind = type; e.bullets = true; e.color = defaultTextColor; e.src = "theme"; add(e)
     }
     func addShape(_ kind: String) {
         let o = 90 + Double(els.count % 10) * 14; var e = PEl(id: nextId(), type: "shape", x: o, y: o, w: kind == "arrow" || kind == "chevron" ? 280 : 220, h: kind == "arrow" || kind == "chevron" ? 140 : 220)
@@ -408,6 +422,8 @@ struct CanvasPage<M: CanvasHost>: View {
                 .overlay { if e.sw > 0 && !e.stroke.isEmpty { KindShape(kind: e.kind).stroke(m.resolveColor(e.stroke), lineWidth: e.sw) } }
         case "line":
             Rectangle().fill(m.resolveColor(e.stroke.isEmpty ? "#000000" : e.stroke))
+        case "chart": SlideChart(e: e, resolve: m.resolveColor, resolveFont: m.resolveFont)
+        case "table": SlideTable(e: e, resolve: m.resolveColor, resolveFont: m.resolveFont)
         default:
             if let img = m.image(e) {
                 if e.fit { Image(nsImage: img).resizable().scaledToFit().frame(width: e.w, height: e.h) }
@@ -566,6 +582,7 @@ struct ElementInspector<M: CanvasHost, Top: View>: View {
             alignButtons
         }
         if e.type == "text" { textPanel }
+        if e.type == "chart" || e.type == "table" { dataPanel(e) }
         if ["rect", "ellipse", "shape"].contains(e.type) { stylePanel(e) }
         if e.type == "image" && !e.fit {
             group("Crop") {
@@ -590,6 +607,26 @@ struct ElementInspector<M: CanvasHost, Top: View>: View {
                 Button { m.back() } label: { Image(systemName: "square.3.layers.3d.bottom.filled") }.help("Send to back (⇧⌘[)")
             }.buttonStyle(.glass)
             HStack { Button("Duplicate") { m.duplicate() }; Button("Delete", role: .destructive) { m.delete() } }.buttonStyle(.glass)
+        }
+    }
+
+    /// Table and chart data: a small spreadsheet you can type into or paste from Sheets (tab- or comma-separated).
+    func dataPanel(_ e: PEl) -> some View {
+        group(e.type == "chart" ? "Chart data" : "Table data") {
+            TextEditor(text: bind(\.text, "")).font(.system(size: 12, design: .monospaced)).frame(height: 120).scrollContentBackground(.hidden).padding(6).foregroundStyle(.black).background(.white.opacity(0.85), in: .rect(cornerRadius: 8))
+            Text("One row per line, columns separated by tabs or commas. Paste cells straight from Sheets.").font(.fo(.caption)).foregroundStyle(.secondary)
+            Button { if let s = NSPasteboard.general.string(forType: .string) { m.update { $0.text = s } } } label: { Label("Paste from clipboard", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity) }.buttonStyle(.glass)
+            if e.type == "chart" {
+                Picker("Type", selection: bind(\.kind, "bar")) { ForEach(ChartKit.types, id: \.id) { Text($0.name).tag($0.id) } }
+                Picker("Colours", selection: Binding(get: { m.selected?.src.isEmpty == false ? m.selected!.src : "theme" }, set: { v in m.update { $0.src = v } })) { Text("Theme").tag("theme"); ForEach(ChartKit.palettes, id: \.id) { Text($0.name).tag($0.id) } }
+                HStack { Toggle("Legend", isOn: bind(\.bullets, true)); Toggle("Labels", isOn: bind(\.bold, false)) }.toggleStyle(.button)
+                HStack { ColorPicker("Text", selection: colorBind(\.color)); if themeFonts { Button("Theme") { m.update { $0.color = "fg" } }.buttonStyle(.glass).font(.fo(.caption)) } }
+            } else {
+                numField("Size", \.size)
+                HStack { ColorPicker("Header", selection: colorBind(\.fill)); if themeFonts { Button("Theme") { m.update { $0.fill = "accent" } }.buttonStyle(.glass).font(.fo(.caption)) } }
+                HStack { ColorPicker("Text", selection: colorBind(\.color)); if themeFonts { Button("Theme") { m.update { $0.color = "fg" } }.buttonStyle(.glass).font(.fo(.caption)) } }
+                HStack { Toggle("Striped", isOn: bind(\.bullets, true)); Toggle("Bold header", isOn: bind(\.bold, true)) }.toggleStyle(.button)
+            }
         }
     }
 
