@@ -27,6 +27,7 @@ struct DNode: Codable, Identifiable, Equatable {
         self.id = id; self.shape = shape; self.x = x; self.y = y; self.text = text
         let d = DShapes.defaultSize(shape); self.w = w ?? d.w; self.h = h ?? d.h
         if shape == "text" { stroke = "#00000000"; fill = "#00000000" }
+        if DShapes.isLane(shape) { fill = "#f7f8fb"; stroke = "#8f99ad"; size = 14; bold = true; sw = 1.2 }
     }
     enum CodingKeys: String, CodingKey { case id, shape, x, y, w, h, text, fill, stroke, color, size, sw, bold, italic, dash, src }
     init(from d: Decoder) throws {
@@ -66,8 +67,17 @@ struct DEdge: Codable, Identifiable, Equatable {
 enum DShapes {
     static let all: [(id: String, name: String)] = [("rect", "Box"), ("round", "Rounded"), ("pill", "Pill"), ("ellipse", "Ellipse"), ("diamond", "Decision"), ("parallelogram", "Data"),
                                                      ("hexagon", "Hexagon"), ("cylinder", "Database"), ("document", "Document"), ("note", "Note"), ("triangle", "Triangle"), ("text", "Text")]
+    // Swimlanes: "lane" runs left to right with its title down the left edge; "laneV" runs top to bottom with its title across the top.
+    static let laneHeader = 36.0
+    static func isLane(_ s: String) -> Bool { s == "lane" || s == "laneV" }
+    static func laneHeaderRect(_ n: DNode) -> CGRect { n.shape == "lane" ? CGRect(x: n.x, y: n.y, width: laneHeader, height: n.h) : CGRect(x: n.x, y: n.y, width: n.w, height: laneHeader) }
+    /// Where a lane's title is drawn, and its turn (a horizontal lane's title reads upwards).
+    static func laneTitle(_ n: DNode) -> (centre: CGPoint, length: Double, turned: Bool) {
+        let h = laneHeaderRect(n); return (CGPoint(x: h.midX, y: h.midY), n.shape == "lane" ? n.h : n.w, n.shape == "lane")
+    }
     static func defaultSize(_ s: String) -> (w: Double, h: Double) {
-        switch s { case "diamond": return (150, 90); case "ellipse": return (140, 80); case "cylinder": return (110, 84); case "triangle": return (110, 90); case "text": return (120, 36); case "image": return (240, 160); case "icon": return (64, 64); case "pill": return (150, 52); case "note": return (150, 100)
+        switch s { case "lane": return (800, 150); case "laneV": return (190, 520)
+        case "diamond": return (150, 90); case "ellipse": return (140, 80); case "cylinder": return (110, 84); case "triangle": return (110, 90); case "text": return (120, 36); case "image": return (240, 160); case "icon": return (64, 64); case "pill": return (150, 52); case "note": return (150, 100)
         default: return (140, 64) }
     }
     static func path(_ shape: String, _ r: CGRect) -> CGPath {
@@ -481,6 +491,12 @@ enum DSVG {
         var s = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"\(Int(b.minX)) \(Int(b.minY)) \(Int(b.width)) \(Int(b.height))\" width=\"\(Int(b.width))\" height=\"\(Int(b.height))\" font-family=\"Helvetica Neue, Helvetica, Arial, sans-serif\">\n"
         if let bg = background { s += "<rect x=\"\(Int(b.minX))\" y=\"\(Int(b.minY))\" width=\"\(Int(b.width))\" height=\"\(Int(b.height))\" fill=\"\(bg)\"/>\n" }
         let by = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+        for n in nodes where DShapes.isLane(n.shape) {                                         // swimlanes sit behind everything
+            let (f, fa) = hex(n.fill), (st, sa) = hex(n.stroke), (tc, _) = hex(n.color), h = DShapes.laneHeaderRect(n), t = DShapes.laneTitle(n)
+            s += "<rect x=\"\(Int(n.x))\" y=\"\(Int(n.y))\" width=\"\(Int(n.w))\" height=\"\(Int(n.h))\" fill=\"\(f)\" fill-opacity=\"\(fa)\" stroke=\"\(st)\" stroke-opacity=\"\(sa)\" stroke-width=\"\(n.sw)\"\(n.dash ? " stroke-dasharray=\"7 5\"" : "")/>\n"
+            s += "<rect x=\"\(Int(h.minX))\" y=\"\(Int(h.minY))\" width=\"\(Int(h.width))\" height=\"\(Int(h.height))\" fill=\"\(st)\" fill-opacity=\"0.16\" stroke=\"\(st)\" stroke-opacity=\"\(sa)\" stroke-width=\"\(n.sw)\"/>\n"
+            if !n.text.isEmpty { s += "<text transform=\"translate(\(Int(t.centre.x)) \(Int(t.centre.y + n.size * 0.35)))\(t.turned ? " rotate(-90)" : "")\" text-anchor=\"middle\" font-size=\"\(n.size)\" fill=\"\(tc)\"\(n.bold ? " font-weight=\"bold\"" : "")>\(esc(DocLinks.plain(n.text)))</text>\n" }
+        }
         for e in edges {
             guard let a = by[e.from], let bn = by[e.to] else { continue }
             let r = DGeo.route(e, a, bn), (col, _) = hex(e.color)
@@ -497,7 +513,7 @@ enum DSVG {
             if !e.label.isEmpty { let m = r.mid
                 s += "<rect x=\"\(Int(m.x) - e.label.count * 4 - 4)\" y=\"\(Int(m.y) - 10)\" width=\"\(e.label.count * 8 + 8)\" height=\"20\" fill=\"#ffffff\"/>\n<text x=\"\(Int(m.x))\" y=\"\(Int(m.y) + 5)\" text-anchor=\"middle\" font-size=\"13\" fill=\"\(col)\">\(esc(e.label))</text>\n" }
         }
-        for n in nodes {
+        for n in nodes where !DShapes.isLane(n.shape) {
             let (f, fa) = hex(n.fill), (st, sa) = hex(n.stroke), (tc, _) = hex(n.color)
             if n.shape == "image" { s += "<image href=\"\(n.src)\" x=\"\(Int(n.x))\" y=\"\(Int(n.y))\" width=\"\(Int(n.w))\" height=\"\(Int(n.h))\" preserveAspectRatio=\"none\"/>\n" }
             else if n.shape == "icon", let p = Media.symbolPNG(n.src, color: NSColor(Color(hex: n.color)), weight: .regular, px: 256) { s += "<image href=\"\(p.dataURL)\" x=\"\(Int(n.x))\" y=\"\(Int(n.y))\" width=\"\(Int(n.w))\" height=\"\(Int(n.h))\"/>\n" }

@@ -82,6 +82,8 @@ struct Table: Codable, Identifiable {
     var fields: [Field]
     var rows: [Row]
     var view: TableView?
+    var form: FormSpec?
+    var report: ReportSpec?
 }
 struct SavedQuery: Codable, Identifiable, Hashable { var id: Int; var name: String; var sql: String }
 

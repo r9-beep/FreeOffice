@@ -43,6 +43,19 @@ enum DiagramDraw {
     static func draw(_ ctx: inout GraphicsContext, nodes: [DNode], edges: [DEdge], o: DrawOpts) {
         let by = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
         let ui = 1 / o.zoom
+        // swimlanes sit behind everything else
+        for n in nodes where DShapes.isLane(n.shape) {
+            let body = Path(n.frame), head = Path(DShapes.laneHeaderRect(n)), st = Color(hex: n.stroke)
+            ctx.fill(body, with: .color(Color(hex: n.fill)))
+            ctx.fill(head, with: .color(st.opacity(0.16)))
+            ctx.stroke(body, with: .color(st), style: StrokeStyle(lineWidth: n.sw, lineJoin: .round, dash: n.dash ? [7, 5] : []))
+            ctx.stroke(head, with: .color(st), lineWidth: n.sw)
+            if o.editing != n.id, !n.text.isEmpty, let sym = ctx.resolveSymbol(id: "n\(n.id)") {
+                let t = DShapes.laneTitle(n); var c2 = ctx
+                c2.translateBy(x: t.centre.x, y: t.centre.y); if t.turned { c2.rotate(by: .degrees(-90)) }
+                c2.draw(sym, at: .zero, anchor: .center)
+            }
+        }
         // connectors
         var labels: [(DEdge, CGPoint)] = []
         for e in edges {
@@ -64,6 +77,10 @@ enum DiagramDraw {
         // shapes
         for n in nodes {
             let path = Path(DShapes.path(n.shape, n.frame))
+            if DShapes.isLane(n.shape) {
+                if o.interactive && (o.selNodes.contains(n.id) || o.connectTarget == n.id) { ctx.stroke(Path(roundedRect: n.frame.insetBy(dx: -3 * ui, dy: -3 * ui), cornerRadius: 4 * ui), with: .color(accent), style: StrokeStyle(lineWidth: 1.5 * ui, dash: [5 * ui, 3 * ui])) }
+                continue
+            }
             if n.shape == "image", let img = DiagramDraw.picture(n.src) { ctx.draw(Image(nsImage: img).resizable(), in: n.frame) }
             else if n.shape == "icon" {
                 var r = ctx.resolve(Image(systemName: n.src)); r.shading = .color(Color(hex: n.color))
@@ -116,7 +133,7 @@ struct DiagramSymbols: View {
         ForEach(items) { it in
             if let n = it.node {
                 Text(DocLinks.plain(n.text)).font(Font.custom("Helvetica Neue", size: n.size).weight(n.bold ? .bold : .regular)).italic(n.italic)
-                    .foregroundStyle(Color(hex: n.color)).multilineTextAlignment(.center).frame(width: max(n.w - 16, 10)).tag(it.id)
+                    .foregroundStyle(Color(hex: n.color)).multilineTextAlignment(.center).frame(width: max((n.shape == "lane" ? n.h : n.w) - 16, 10)).tag(it.id)
             } else if let e = it.edge {
                 Text(e.label).font(Font.custom("Helvetica Neue", size: 13)).foregroundStyle(Color(hex: e.color)).fixedSize().tag(it.id)
             }
@@ -226,6 +243,12 @@ struct DiagramEditorView: View {
                 }
             }
             Divider().padding(.vertical, 4)
+            Menu {
+                Button("Horizontal lane") { m.addNode("lane", text: "Lane") }; Button("Vertical lane") { m.addNode("laneV", text: "Lane") }
+                Divider()
+                Button("Process with 3 horizontal lanes") { m.addSwimlanes(["Customer", "Sales", "Support"], vertical: false) }
+                Button("Process with 3 vertical lanes") { m.addSwimlanes(["Customer", "Sales", "Support"], vertical: true) }
+            } label: { Label("Swimlanes", systemImage: "rectangle.split.3x1").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.glass)
             Button { showImport = true } label: { Label("Text to diagram…", systemImage: "text.badge.plus").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.glass)
             Button { showMedia = true } label: { Label("Photos & icons…", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.glass)
             Menu {
@@ -310,10 +333,17 @@ struct DiagramEditorView: View {
         }
     }
 
-    func inlineEditor(_ n: DNode) -> some View {
+    func inlineEditor(_ n: DNode) -> AnyView {
+        if DShapes.isLane(n.shape) {                       // a lane's title is edited in a small box over its title strip
+            let c = m.toView(DShapes.laneTitle(n).centre)
+            return AnyView(TextField("Lane", text: Binding(get: { m.node(n.id)?.text ?? "" }, set: { m.setText(n.id, $0) })).textFieldStyle(.plain).multilineTextAlignment(.center)
+                .font(Font.custom("Helvetica Neue", size: n.size * m.zoom).weight(.bold)).focused($editFocus).onSubmit { m.editing = nil }
+                .padding(6).frame(width: 170).background(.white, in: .rect(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 1.5)).position(c)
+                .onAppear { editFocus = true }.onKeyPress(.escape) { m.editing = nil; canvasFocus = true; return .handled })
+        }
         let z = m.zoom, c = m.toView(n.center), lines = max(1, n.text.components(separatedBy: "\n").count), lh = n.size * z * 1.3
         let top = max((n.h * z - Double(lines) * lh) / 2 - 7, 0)
-        return TextEditor(text: Binding(get: { m.node(n.id)?.text ?? "" }, set: { m.setText(n.id, $0) }))
+        return AnyView(TextEditor(text: Binding(get: { m.node(n.id)?.text ?? "" }, set: { m.setText(n.id, $0) }))
             .font(Font.custom("Helvetica Neue", size: n.size * z).weight(n.bold ? .bold : .regular)).multilineTextAlignment(.center)
             .scrollContentBackground(.hidden).scrollDisabled(true).foregroundStyle(Color(hex: n.color)).padding(.top, top)
             .focused($editFocus)
@@ -322,7 +352,7 @@ struct DiagramEditorView: View {
             .background(Color.white.opacity(0.01))
             .position(c)
             .onAppear { editFocus = true }
-            .onKeyPress(.escape) { m.editing = nil; canvasFocus = true; return .handled }
+            .onKeyPress(.escape) { m.editing = nil; canvasFocus = true; return .handled })
     }
 
     // MARK: gestures

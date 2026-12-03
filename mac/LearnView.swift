@@ -76,6 +76,8 @@ let allGuides: [Guide] = [
         ("photo", "Export", "Export → PNG, PDF or HTML. Pick a page size from the Page menu first, and use Undo if you move something by mistake."),
     ]),
     Guide(key: "data", title: "Data", symbol: "cylinder.split.1x2", intro: "A real database: typed fields, views, linked tables and SQL.", steps: [
+        ("list.bullet.rectangle", "Forms", "The Form tab turns any table into a tidy entry form. Customise it to hide fields, mark questions as required, reword them and write your own thank-you. Save it as a web page anyone can fill in; they download their answers as CSV and you import them here."),
+        ("doc.text.below.ecg", "Reports", "The Report tab builds a printable summary: group by a field, choose the columns, add totals (sum, average, min, max, count) per group and overall, then save as PDF or CSV. It follows the filters you set in the Grid."),
         ("at", "Link any document with @", "Type @ in Writer, a Sheets cell, a slide or poster text box, or a Data field or SQL query to pick another document from any app. Hover a mention for a live preview; click it to open."),
         ("tablecells", "Typed fields", "Click + in the header (or Fields ▸ New field) to add text, numbers, currency, dates, checkboxes, single choice, ratings, links and formulas. Right-click a header to edit, sort, group, hide or total it."),
         ("line.3.horizontal.decrease", "Filter, sort and group", "Use the Filter and Sort buttons for several rules at once, and Group to fold rows into sections. Search looks in every field. Each table remembers its own view."),
@@ -86,6 +88,7 @@ let allGuides: [Guide] = [
         ("square.and.arrow.down", "Import and export", "File imports CSV, JSON or Excel into new tables and exports CSV, JSON, Excel or a SQL dump."),
     ]),
     Guide(key: "diagrams", title: "Diagrams", symbol: "point.3.connected.trianglepath.dotted", intro: "Flowcharts, org charts, mind maps and system sketches.", steps: [
+        ("rectangle.split.3x1", "Swimlanes", "Open Swimlanes in the palette for a horizontal or vertical lane, or a ready-made process with three lanes. Drag shapes into a lane; moving a lane takes its contents with it, and Auto layout leaves lanes where they are. Double-click a lane's title strip to rename it."),
         ("at", "Link any document with @", "Type @ in a shape's text to link a document from any app. Hover for a live preview; click to open."),
         ("square.on.circle", "Add shapes", "Click a shape in the palette, or double-click empty space. Double-click a shape to type in it."),
         ("arrow.triangle.branch", "Connect and grow", "Hover a shape to see dots on its sides. Drag from a dot onto another shape to connect them, or onto empty space to create a new connected shape. Connectors stay attached when you move things."),

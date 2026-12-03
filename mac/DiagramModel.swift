@@ -78,6 +78,7 @@ final class DiagramModel: ObservableObject {
     // MARK: hit testing (model space; `slop` is in view pixels)
     func nodeAt(_ p: CGPoint) -> DNode? {
         for n in nodes.reversed() {
+            if DShapes.isLane(n.shape) { if DShapes.laneHeaderRect(n).insetBy(dx: -2, dy: -2).contains(p) { return n }; continue }       // a lane is grabbed by its title strip only
             if n.shape == "text" || n.shape == "note" || n.shape == "document" || n.shape == "parallelogram" || n.shape == "image" || n.shape == "icon" { if n.frame.insetBy(dx: -2, dy: -2).contains(p) { return n } }
             else if DShapes.path(n.shape, n.frame).contains(p) || n.frame.insetBy(dx: 3, dy: 3).contains(p) && n.shape == "rect" { return n }
         }
@@ -122,8 +123,26 @@ final class DiagramModel: ObservableObject {
         let c = p ?? viewCentre
         n.x = c.x - n.w / 2 + (p == nil ? Double(nodes.count % 5) * 14 : 0); n.y = c.y - n.h / 2 + (p == nil ? Double(nodes.count % 5) * 14 : 0)
         if snap { n.x = (n.x / Self.gridSize).rounded() * Self.gridSize; n.y = (n.y / Self.gridSize).rounded() * Self.gridSize }
-        nodes.append(n); sel = [n.id]; selEdge = nil
+        if DShapes.isLane(shape) { nodes.insert(n, at: 0) } else { nodes.append(n) }       // lanes stay behind the shapes
+        sel = [n.id]; selEdge = nil
         return n.id
+    }
+    /// A pool: lanes stacked (or side by side), one per name, sized to match, with a start shape in the first.
+    func addSwimlanes(_ names: [String], vertical: Bool) {
+        let c = viewCentre, shape = vertical ? "laneV" : "lane"
+        let size = DShapes.defaultSize(shape), total = Double(names.count)
+        var x = c.x - (vertical ? size.w * total / 2 : size.w / 2), y = c.y - (vertical ? size.h / 2 : size.h * total / 2)
+        if snap { x = (x / Self.gridSize).rounded() * Self.gridSize; y = (y / Self.gridSize).rounded() * Self.gridSize }
+        var made: [Int] = []
+        var next = nextNodeId
+        for (i, name) in names.enumerated() {
+            var n = DNode(id: next, shape: shape, text: name); next += 1
+            n.x = vertical ? x + Double(i) * size.w : x; n.y = vertical ? y : y + Double(i) * size.h
+            nodes.insert(n, at: made.count); made.append(n.id)
+        }
+        var start = DNode(id: next, shape: "pill", text: "Start"); start.fill = "#c8f0d4"
+        start.x = x + (vertical ? (size.w - start.w) / 2 : DShapes.laneHeader + 40); start.y = y + (vertical ? DShapes.laneHeader + 40 : (size.h - start.h) / 2)
+        nodes.append(start); sel = [start.id]; selEdge = nil
     }
     /// A photo or background becomes an image shape; an icon stays a crisp, recolourable symbol.
     func addMedia(_ p: MediaPick) {
@@ -164,7 +183,11 @@ final class DiagramModel: ObservableObject {
         guard !sel.isEmpty else { return }
         let ids = sel; nodes.removeAll { ids.contains($0.id) }; edges.removeAll { ids.contains($0.from) || ids.contains($0.to) }; sel = []; editing = nil
     }
-    func move(_ ids: Set<Int>, dx: Double, dy: Double) { for i in nodes.indices where ids.contains(nodes[i].id) { nodes[i].x += dx; nodes[i].y += dy } }
+    func move(_ ids: Set<Int>, dx: Double, dy: Double) {
+        var all = ids
+        for l in nodes where ids.contains(l.id) && DShapes.isLane(l.shape) { for n in nodes where !DShapes.isLane(n.shape) && l.frame.contains(n.center) { all.insert(n.id) } }      // moving a lane takes what's inside it
+        for i in nodes.indices where all.contains(nodes[i].id) { nodes[i].x += dx; nodes[i].y += dy }
+    }
     func style(_ f: (inout DNode) -> Void) { for i in nodes.indices where sel.contains(nodes[i].id) { f(&nodes[i]) } }
     func edgeStyle(_ f: (inout DEdge) -> Void) {
         if let id = selEdge, let i = edges.firstIndex(where: { $0.id == id }) { f(&edges[i]) }
@@ -215,10 +238,11 @@ final class DiagramModel: ObservableObject {
     // MARK: layout and text import
     enum LayoutKind { case down, right, radial }
     func autoLayout(_ k: LayoutKind) {
-        guard !nodes.isEmpty else { return }
-        let origin = CGPoint(x: nodes.map(\.x).min() ?? 0, y: nodes.map(\.y).min() ?? 0)
+        let shapes = nodes.filter { !DShapes.isLane($0.shape) }, ids = Set(shapes.map(\.id)), linked = edges.filter { ids.contains($0.from) && ids.contains($0.to) }      // lanes stay where you put them
+        guard !shapes.isEmpty else { return }
+        let origin = CGPoint(x: shapes.map(\.x).min() ?? 0, y: shapes.map(\.y).min() ?? 0)
         let pos: [Int: CGPoint]
-        switch k { case .down: pos = DLayout.layered(nodes, edges, horizontal: false); case .right: pos = DLayout.layered(nodes, edges, horizontal: true); case .radial: pos = DLayout.radial(nodes, edges, root: sel.first) }
+        switch k { case .down: pos = DLayout.layered(shapes, linked, horizontal: false); case .right: pos = DLayout.layered(shapes, linked, horizontal: true); case .radial: pos = DLayout.radial(shapes, linked, root: sel.first) }
         for i in nodes.indices { if let p = pos[nodes[i].id] { nodes[i].x = p.x + origin.x; nodes[i].y = p.y + origin.y } }
         for i in edges.indices where edges[i].fromSide != .auto || edges[i].toSide != .auto { edges[i].fromSide = .auto; edges[i].toSide = .auto }
         if k == .radial { for i in edges.indices { edges[i].route = "curve"; edges[i].head = "none" } }

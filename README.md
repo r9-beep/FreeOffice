@@ -35,6 +35,7 @@ The launcher (**Fo**) gathers every app in one window with tabs, templates, a Le
 - **Pro documents.** Writer has comments, tracked changes, footnotes, a table of contents, page setup with headers, footers and page numbers, and a Word reader and writer that keep all of it.
 - **Power tools.** Sheets has pivot tables, conditional formatting (rules, colour scales, data bars) and nine chart types; Slides has real tables and charts that carry into PowerPoint.
 - **Everyday.** Go to Anything (⇧⌘P) opens documents, runs commands and searches inside every file; version history restores earlier versions; a now-playing player in the sidebar controls Spotify or Apple Music; ⌘/ lists every shortcut; Writer has a focus mode.
+- **Forms, reports and swimlanes.** Data tables become entry forms (also exportable as a web page) and grouped printable reports; Diagrams has horizontal and vertical swimlanes.
 - **Pro canvas** in Slides and Poster: multi-select, smart guides, groups, layers, rotation, transparency, shadows, gradients, a shape library and image cropping.
 - **Media panel.** Free stock photos from Openverse (public-domain and CC0 by default, with credit lines added automatically for CC BY), every SF Symbol icon, generated backgrounds, and your own image library — in Poster, Slides, Writer and Diagrams.
 - **Themes.** Colourful, Dark, Plain white and Plain dark.

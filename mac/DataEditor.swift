@@ -126,8 +126,9 @@ struct DataEditorView: View {
                 group {
                     Picker("", selection: $tab) {
                         Label("Grid", systemImage: "tablecells").tag("grid"); Label("Board", systemImage: "rectangle.split.3x1").tag("board"); Label("Cards", systemImage: "square.grid.2x2").tag("cards")
+                        Label("Form", systemImage: "list.bullet.rectangle").tag("form"); Label("Report", systemImage: "doc.text.below.ecg").tag("report")
                         Label("SQL", systemImage: "terminal").tag("query"); Label("Insights", systemImage: "chart.bar").tag("insights")
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 400)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 590)
                     .onChange(of: tab) { _, t in if ["grid", "board", "cards"].contains(t) { m.setView { $0.mode = t } } }
                 }
                 if ["grid", "board", "cards"].contains(tab) {
@@ -213,6 +214,8 @@ struct DataEditorView: View {
         case "cards": cardsView
         case "query": queryView
         case "insights": insightsView
+        case "form": FormView(m: m).id(m.tableId)
+        case "report": ReportView(m: m)
         default: gridView
         }
     }
